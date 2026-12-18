@@ -529,9 +529,28 @@ function renderDetailDock(r) {
   cook.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
   cook.appendChild(document.createTextNode('調理'));
   cook.addEventListener('click', () => showToast('調理モードはステップ5で入ります'));
-  const add = el('button', 'btn', '＋ 献立に入れる');
+  // 献立に入っていれば「✓ 献立に入っています」（押すと外す）、なければ「＋ 献立に入れる」
+  const inToday = isInToday(r.id);
+  const add = el('button', inToday ? 'btn in-today' : 'btn', inToday ? '✓ 献立に入っています' : '＋ 献立に入れる');
   add.type = 'button';
-  add.addEventListener('click', () => showToast('今日の献立はステップ4で入ります'));
+  if (inToday) add.setAttribute('aria-label', '献立に入っています。押すと献立から外します');
+  add.addEventListener('click', () => {
+    if (isInToday(r.id)) {
+      removeFromToday(r.id);
+      renderDetailDock(r);
+      showToast('「' + r.name + '」を献立から外しました');
+      return;
+    }
+    const n = addToToday(r);
+    renderDetailDock(r);
+    // 入れたあとは「もう1品探す」「今日の献立を見る」を選べる（案内の間は下の大きいボタンを隠す）
+    showToast('今日の献立に入れました（' + n + '品）', {
+      actions: [
+        { label: 'もう1品探す', onClick: findOneMore },
+        { label: '今日の献立を見る', solid: true, onClick: () => { view.history = []; go('today'); } },
+      ],
+    });
+  });
   $('dock-action').appendChild(cook);
   $('dock-action').appendChild(add);
 }
@@ -754,6 +773,10 @@ function findMakeable() {
 /* ---------------------------------------------------------
    作れる料理
    --------------------------------------------------------- */
+// 今日の献立に入っている料理には「✓ 献立に追加済み」を付ける
+function addedMark(r) {
+  return isInToday(r.id) ? el('span', 'added', '✓ 献立に追加済み') : null;
+}
 function renderResults() {
   if (!pick.selected.size) { go('home', { back: true }); return; }
   const { can, one } = findMakeable();
@@ -809,7 +832,7 @@ function renderResults() {
   s1.appendChild(h1);
   if (canK.length) {
     const list = el('div', 'list');
-    canK.forEach((x) => list.appendChild(recipeCard(x.r)));
+    canK.forEach((x) => list.appendChild(recipeCard(x.r, addedMark(x.r))));
     s1.appendChild(list);
   } else {
     s1.appendChild(el('p', 'muted none-note', pick.kind === 'すべて' ? 'ありません' : '「' + pick.kind + '」はありません'));
@@ -825,7 +848,11 @@ function renderResults() {
       const miss = el('span', 'miss');
       miss.appendChild(el('span', 'sr-only', '足りない食材：'));
       miss.appendChild(document.createTextNode('＋' + partnersOf(x.miss).join('か')));
-      list.appendChild(recipeCard(x.r, miss));
+      const extra = document.createDocumentFragment();
+      extra.appendChild(miss);
+      const mark = addedMark(x.r);
+      if (mark) extra.appendChild(mark);
+      list.appendChild(recipeCard(x.r, extra));
     });
     s2.appendChild(list);
     body.appendChild(s2);
@@ -870,6 +897,215 @@ $('web-close').addEventListener('click', closeWebSheet);
 $('web-sheet').addEventListener('click', (e) => { if (e.target === $('web-sheet')) closeWebSheet(); });
 $('web-sheet').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWebSheet(); });
 
+/* =========================================================
+   ステップ4：今日の献立とこれまでの献立
+   保存の形（ブラウザの中）：
+     today   … { date: '2026-12-18', items: [料理の控え, …] }（入れた順）
+     history … [{ date: '2026-12-17', items: [料理の控え, …] }, …]（新しい順）
+   料理の控え：{ id, name, ill, sys, kind, time }。レシピを消しても、履歴に料理名とイラストが残るようにするため
+   日付は朝4時で切り替える（夜遅い夕食の途中で「今日の献立」が履歴へ移らないように）
+   ========================================================= */
+const DAY_START_HOUR = 4;
+
+// 「アプリの今日」の日付（朝4時より前は前の日として扱う）
+function appToday(now = new Date()) {
+  const d = new Date(now.getTime() - DAY_START_HOUR * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+// 「2026-12-18」→「12月18日（金）」
+function formatDay(dateText) {
+  const m = String(dateText).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return String(dateText);
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getMonth() + 1 + '月' + d.getDate() + '日（' + '日月火水木金土'[d.getDay()] + '）';
+}
+// 料理の控えを作る
+function snapshotOf(r) {
+  return { id: r.id, name: r.name, ill: r.ill, sys: r.sys, kind: r.kind, time: r.time || null };
+}
+// 壊れた保存データでも画面が止まらないように、形を確かめながら読む
+function readMenu(value) {
+  const ok = value && typeof value.date === 'string' && Array.isArray(value.items);
+  return ok ? { date: value.date, items: value.items.filter((x) => x && x.id && x.name) } : null;
+}
+function getHistory() {
+  const list = store.get('history', []);
+  return Array.isArray(list) ? list.map(readMenu).filter(Boolean) : [];
+}
+// 今日の献立を読む。日付が変わっていたら、前の日の献立を履歴へ移して今日を空にする
+function getToday() {
+  const today = appToday();
+  const saved = readMenu(store.get('today', null));
+  if (saved && saved.date === today) return saved;
+  if (saved && saved.items.length) {
+    const history = getHistory().filter((h) => h.date !== saved.date);
+    history.unshift(saved);
+    history.sort((a, b) => (a.date < b.date ? 1 : -1)); // 新しい順
+    store.set('history', history);
+  }
+  const fresh = { date: today, items: [] };
+  store.set('today', fresh);
+  return fresh;
+}
+function saveToday(menu) {
+  store.set('today', menu);
+  updateTodayBadge();
+}
+function isInToday(id) {
+  return getToday().items.some((x) => x.id === id);
+}
+// 下のタブ「今日の献立」の件数
+function updateTodayBadge() {
+  const n = readMenu(store.get('today', null));
+  const count = n && n.date === appToday() ? n.items.length : 0;
+  const badge = $('today-badge');
+  badge.textContent = String(count);
+  badge.hidden = !count;
+  // 読み上げでは「今日の献立 2品」と伝える
+  badge.setAttribute('aria-label', count + '品');
+}
+
+// 献立に入れる（リストの最後に加わる）／外す
+function addToToday(r) {
+  const menu = getToday();
+  if (!menu.items.some((x) => x.id === r.id)) menu.items.push(snapshotOf(r));
+  saveToday(menu);
+  return menu.items.length;
+}
+function removeFromToday(id) {
+  const menu = getToday();
+  menu.items = menu.items.filter((x) => x.id !== id);
+  saveToday(menu);
+}
+// 「もう1品探す」：選んでいる食材はそのままで、食材を選ぶ画面へ
+function findOneMore() {
+  view.history = [];
+  go('home');
+}
+
+/* ---------------------------------------------------------
+   控えから作ったカード：レシピが残っていれば最新の内容で、消されていれば控えで出す
+   --------------------------------------------------------- */
+function menuCard(item) {
+  const r = findRecipe(item.id);
+  if (r) return recipeCard(r);
+  const card = recipeCard(Object.assign({}, item, { buy: [], src: '' }));
+  card.removeAttribute('data-open'); // 消されたレシピは開けない
+  card.classList.add('gone');
+  card.disabled = true;
+  card.querySelector('.meta').appendChild(el('span', '', 'レシピは削除済み'));
+  return card;
+}
+
+/* ---------------------------------------------------------
+   今日の献立
+   --------------------------------------------------------- */
+function renderToday() {
+  const menu = getToday();
+  $('today-date').textContent = formatDay(menu.date) + (menu.items.length ? '　' + menu.items.length + '品' : '');
+  const body = $('today-body');
+  body.innerHTML = '';
+  updateTodayBadge();
+
+  if (!menu.items.length) {
+    body.appendChild(emptyState({
+      image: 'empty-chopsticks.svg',
+      title: '今日作る料理を選びましょう',
+      text: '食材から探して「今日の献立に入れる」を押すと、ここに並びます',
+    }));
+    const b = el('button', 'btn', '食材から探す');
+    b.type = 'button';
+    b.addEventListener('click', findOneMore);
+    $('dock-action').appendChild(b);
+    return;
+  }
+
+  const section = el('div', 'section');
+  const list = el('div', 'list');
+  menu.items.forEach((item) => {
+    const row = el('div', 'card-row');
+    row.appendChild(menuCard(item));
+    const rm = el('button', 'link remove', '外す');
+    rm.type = 'button';
+    rm.setAttribute('aria-label', item.name + 'を献立から外す');
+    rm.addEventListener('click', () => {
+      removeFromToday(item.id);
+      renderToday();
+      showToast('「' + item.name + '」を外しました');
+    });
+    row.appendChild(rm);
+    list.appendChild(row);
+  });
+  section.appendChild(list);
+  const more = el('button', 'btn-sub full more-btn');
+  more.type = 'button';
+  more.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>';
+  more.appendChild(document.createTextNode('もう1品探す'));
+  more.addEventListener('click', findOneMore);
+  section.appendChild(more);
+  body.appendChild(section);
+
+  // 献立の料理をまとめて調理モードで見る（ステップ5で入れる）
+  const cook = el('button', 'btn');
+  cook.type = 'button';
+  cook.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
+  cook.appendChild(document.createTextNode('調理を始める'));
+  cook.addEventListener('click', () => showToast('調理モードはステップ5で入ります'));
+  $('dock-action').appendChild(cook);
+}
+RENDERERS.today = renderToday;
+
+/* ---------------------------------------------------------
+   これまでの献立
+   --------------------------------------------------------- */
+function renderHistory() {
+  getToday(); // 日付が変わっていれば、ここで履歴へ移す
+  const history = getHistory();
+  const body = $('history-body');
+  body.innerHTML = '';
+  if (!history.length) {
+    body.appendChild(emptyState({ image: 'empty-memo.svg', title: 'まだ記録がありません', text: '今日の献立を登録すると、ここに残ります' }));
+    return;
+  }
+  history.forEach((day) => {
+    const section = el('div', 'section');
+    const head = el('div', 'day-head');
+    const dayText = formatDay(day.date);
+    head.appendChild(el('h2', '', dayText));
+    const del = el('button', 'link', '削除');
+    del.type = 'button';
+    del.setAttribute('aria-label', dayText.replace(/（.*）/, '') + 'の献立を削除');
+    del.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: dayText.replace(/（.*）/, '') + 'の献立を削除しますか？',
+        text: 'この日の記録が消えます。レシピは消えません。',
+        okLabel: '削除する',
+        danger: true,
+      });
+      if (!ok) return;
+      store.set('history', getHistory().filter((h) => h.date !== day.date));
+      renderHistory();
+      showToast('削除しました');
+    });
+    head.appendChild(del);
+    section.appendChild(head);
+    const list = el('div', 'list');
+    day.items.forEach((item) => list.appendChild(menuCard(item)));
+    section.appendChild(list);
+    body.appendChild(section);
+  });
+}
+RENDERERS.history = renderHistory;
+
+// アプリを開いたまま朝4時をまたいだときのために、画面に戻ってきたら日付を確かめる
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  getToday();
+  updateTodayBadge();
+  if (view.current === 'today') renderToday();
+});
+
 /* ---------------------------------------------------------
    ボタンのつなぎこみ
    --------------------------------------------------------- */
@@ -889,6 +1125,8 @@ $('reg-close').addEventListener('click', goBack);
 /* ---------------------------------------------------------
    はじめに表示する
    --------------------------------------------------------- */
+getToday(); // 日付が変わっていれば、前の日の献立を履歴へ移す
+updateTodayBadge();
 go('home', { focus: false });
 if (!storageOk) {
   showToast('この端末では保存できません。閉じると、登録したレシピや献立は消えます', { ms: 8000 });
