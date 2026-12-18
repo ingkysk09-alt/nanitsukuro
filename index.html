@@ -173,6 +173,7 @@
       <div class="paste-box">
         <p class="group-title">コピーした内容から入れる（任意）</p>
         <input type="url" id="r-url" aria-label="元のURL" placeholder="URL（Instagram・YouTube・Webなど）" autocomplete="off">
+        <p class="err" id="e-url"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>URLは https:// から始まる形で入れてください</p>
         <textarea id="r-all" rows="3" aria-label="説明文" placeholder="説明文やレシピの文章を丸ごと貼り付け"></textarea>
         <button type="button" class="btn-sub" id="r-split">下の欄に自動で入れる</button>
         <p class="muted" id="r-msg" role="status"></p>
@@ -249,7 +250,7 @@
       <div class="box add-box">
         <label for="st-name">調味料を追加</label>
         <div class="add-row">
-          <input type="text" id="st-name" placeholder="例：オイスターソース" aria-describedby="st-msg" autocomplete="off">
+          <input type="text" id="st-name" maxlength="20" placeholder="例：オイスターソース" aria-describedby="st-msg" autocomplete="off">
           <button class="btn-sub" type="button" id="st-add">追加</button>
         </div>
         <p class="muted" id="st-msg" role="status"></p>
@@ -259,7 +260,7 @@
       <h2 class="section-title">食材を追加する</h2>
       <div class="box add-box">
         <label for="add-name">食材の名前</label>
-        <input type="text" id="add-name" placeholder="例：パクチー" aria-describedby="add-msg" autocomplete="off">
+        <input type="text" id="add-name" maxlength="20" placeholder="例：パクチー" aria-describedby="add-msg" autocomplete="off">
         <label for="add-cat">カテゴリ</label>
         <select id="add-cat"></select>
         <button class="btn-sub" type="button" id="add-btn">追加する</button>

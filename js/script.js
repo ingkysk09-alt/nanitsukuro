@@ -157,6 +157,16 @@ function showToast(message, options = {}) {
   // ボタン付きは8秒、文字だけは3秒で消える
   toastTimer = setTimeout(hideToast, options.ms || (actions.length ? 8000 : 3000));
 }
+// 案内にマウスやキーボードの位置が乗っている間は消さない。離れたら3秒後に消す
+['mouseenter', 'focusin'].forEach((ev) => $('toast').addEventListener(ev, () => clearTimeout(toastTimer)));
+['mouseleave', 'focusout'].forEach((ev) => $('toast').addEventListener(ev, () => {
+  if (!$('toast').classList.contains('on')) return;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    if ($('toast').matches(':hover') || $('toast').contains(document.activeElement)) return;
+    hideToast();
+  }, 3000);
+}));
 function hideToast() {
   clearTimeout(toastTimer);
   $('toast').classList.remove('on');
@@ -214,7 +224,11 @@ $('detail-more').addEventListener('click', () => {
   $('detail-more').setAttribute('aria-expanded', String(open));
   if (open) $('m-edit').focus();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !$('detail-menu').classList.contains('on')) return;
+  closeMenu();
+  $('detail-more').focus(); // 閉じたら「…」ボタンに戻す
+});
 
 /* =========================================================
    ステップ1：レシピのデータとレシピ帳
@@ -511,12 +525,13 @@ function renderDetail() {
   // 外部のレシピは、料理名の下に元のレシピへのリンクを必ず出す
   const urlBox = $('detail-url');
   urlBox.innerHTML = '';
-  urlBox.hidden = !r.url;
-  if (r.url) {
+  const safeUrl = normalizeUrl(r.url);
+  urlBox.hidden = !safeUrl;
+  if (safeUrl) {
     let host = '';
-    try { host = new URL(r.url).hostname.replace(/^www\./, ''); } catch (e) { host = ''; }
+    try { host = new URL(safeUrl).hostname.replace(/^www\./, ''); } catch (e) { host = ''; }
     const a = el('a', 'link url-link');
-    a.href = r.url;
+    a.href = safeUrl;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-web"/></svg>';
@@ -924,7 +939,16 @@ function closeWebSheet() {
 $('web-search').addEventListener('click', openWebSheet);
 $('web-close').addEventListener('click', closeWebSheet);
 $('web-sheet').addEventListener('click', (e) => { if (e.target === $('web-sheet')) closeWebSheet(); });
-$('web-sheet').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWebSheet(); });
+$('web-sheet').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeWebSheet(); return; }
+  if (e.key !== 'Tab') return;
+  // 開いている間は、Tab で後ろの画面へ出ないよう中で回す
+  const items = [...$('web-sheet').querySelectorAll('a[href], button')].filter((x) => x.offsetParent);
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
 
 /* =========================================================
    ステップ4：今日の献立とこれまでの献立
@@ -1002,6 +1026,15 @@ function addToToday(r) {
   saveToday(menu);
   return menu.items.length;
 }
+// 消したあとに描き直すと、キーボードの位置が先頭に戻ってしまう。同じ順番のボタン（なければ前のもの）か、画面の見出しに移す
+function focusAfterRemove(selector, index, headingId) {
+  const buttons = [...document.querySelectorAll(selector)];
+  const next = buttons[Math.min(index, buttons.length - 1)];
+  if (next) { next.focus(); return; }
+  const h = $(headingId);
+  h.setAttribute('tabindex', '-1');
+  h.focus();
+}
 function removeFromToday(id) {
   const menu = getToday();
   menu.items = menu.items.filter((x) => x.id !== id);
@@ -1059,8 +1092,10 @@ function renderToday() {
     rm.type = 'button';
     rm.setAttribute('aria-label', item.name + 'を献立から外す');
     rm.addEventListener('click', () => {
+      const index = [...document.querySelectorAll('#s-today .remove')].indexOf(rm);
       removeFromToday(item.id);
       renderToday();
+      focusAfterRemove('#s-today .remove', index, 'h-today');
       showToast('「' + item.name + '」を外しました');
     });
     row.appendChild(rm);
@@ -1113,8 +1148,10 @@ function renderHistory() {
         danger: true,
       });
       if (!ok) return;
+      const index = [...document.querySelectorAll('#s-history .day-head .link')].indexOf(del);
       store.set('history', getHistory().filter((h) => h.date !== day.date));
       renderHistory();
+      focusAfterRemove('#s-history .day-head .link', index, 'h-history');
       showToast('削除しました');
     });
     head.appendChild(del);
@@ -1423,6 +1460,14 @@ function parseSteps(text) {
     .filter(Boolean);
 }
 // URL から出どころを決める
+// URLを整える：https:// などがなければ https:// を補う。http(s) 以外（javascript: など）や形の崩れたものは空にする
+function normalizeUrl(text) {
+  let u = String(text || '').trim();
+  if (!u) return '';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(u) || /^[^:/]+\.[^:/]+:\d/.test(u)) u = 'https://' + u.replace(/^\/+/, '');
+  if (!/^https?:\/\//i.test(u)) return '';
+  try { return new URL(u).hostname.includes('.') ? u : ''; } catch (e) { return ''; }
+}
 function sourceOf(url) {
   if (!url) return '自作';
   if (/youtu\.?be/i.test(url)) return 'YouTube';
@@ -1608,6 +1653,7 @@ function readTime() {
 // まちがいを赤い文で出し、最初のまちがいの欄へ移る。問題なければ true
 function validateRecipe() {
   const checks = [
+    ['e-url', 'r-url', !!$('r-url').value.trim() && !normalizeUrl($('r-url').value), $('r-url')],
     ['e-name', 'r-name', !$('r-name').value.trim(), $('r-name')],
     ['e-ill', 'r-ill', !$('r-ill').value, $('r-ill')],
     ['e-sys', null, !reg.sys, $('r-sys')],
@@ -1628,6 +1674,7 @@ function validateRecipe() {
 }
 // 入力し直したら、その欄のエラーを消す
 $('r-name').addEventListener('input', () => { if ($('r-name').value.trim()) showError('e-name', 'r-name', false); if (reg.auto.delete('name')) drawRegister(); });
+$('r-url').addEventListener('input', () => { if (!$('r-url').value.trim() || normalizeUrl($('r-url').value)) showError('e-url', 'r-url', false); });
 $('r-time').addEventListener('input', () => { if (readTime().ok) showError('e-time', 'r-time', false); });
 $('r-ill').addEventListener('change', () => { if ($('r-ill').value) showError('e-ill', 'r-ill', false); reg.auto.delete('ill'); drawRegister(); });
 
@@ -1637,7 +1684,8 @@ $('r-ill').addEventListener('change', () => { if ($('r-ill').value) showError('e
 async function saveRecipe() {
   if (!validateRecipe()) return;
   const name = $('r-name').value.trim();
-  const url = $('r-url').value.trim();
+  const url = normalizeUrl($('r-url').value);
+  $('r-url').value = url; // 補った https:// を欄にも反映
 
   // 新しく登録するとき：同じ料理名か同じURLのレシピがあれば、保存する前に知らせる
   if (!reg.editingId) {
@@ -2475,6 +2523,7 @@ function checkBackup(file) {
     kind: KINDS.includes(r.kind) ? r.kind : 'その他',
     sys: SYSTEMS.includes(r.sys) ? r.sys : 'なし',
     ill: ILLUSTRATIONS.some((x) => x.no === Number(r.ill)) ? Number(r.ill) : 23,
+    url: normalizeUrl(r.url),
     sv: Number.isInteger(Number(r.sv)) && Number(r.sv) >= 1 && Number(r.sv) <= 10 ? Number(r.sv) : 2,
   }));
   const servings = {};
