@@ -245,6 +245,39 @@ button { cursor: pointer; }
 .day-head h2 { margin: 0; font-size: var(--font-sm); font-weight: 700; color: var(--color-text); }
 .day-head .link { color: var(--color-text-sub); padding: 0 var(--space-2); }
 
+/* 登録・編集のフォーム */
+.form { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4) var(--space-5) var(--space-8); }
+.group { display: flex; flex-direction: column; gap: var(--space-2); }
+.group-title { font-weight: 400; font-size: var(--font-xs); color: var(--color-text-sub); margin: 0; }
+.paste-box { background: var(--color-surface); border-radius: var(--radius-lg); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.form label, .field-label { font-size: var(--font-sm); font-weight: 600; margin: 0; }
+.form input[type="text"], .form input[type="url"], .form select, .form textarea {
+  min-height: var(--tap); border: 1px solid var(--color-border-input); border-radius: var(--radius-sm);
+  background: var(--color-surface); padding: var(--space-2) var(--space-3); font-size: var(--font-md); width: 100%;
+}
+.form textarea { resize: vertical; line-height: var(--line-height); }
+/* フォーカスで枠がオレンジになる */
+.form input:focus, .form select:focus, .form textarea:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+.form ::placeholder { color: var(--color-placeholder); }
+.form [aria-invalid="true"] { border-color: var(--color-error); box-shadow: 0 0 0 1px var(--color-error); }
+.form [tabindex="-1"]:focus { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+/* エラー文：赤い文字とアイコン（色だけに頼らない） */
+.err { display: none; align-items: flex-start; gap: var(--space-1); color: var(--color-error); font-size: var(--font-sm); font-weight: 700; margin: 0; }
+.err .icon { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.err.on { display: flex; }
+.seg.seg-form { margin: 0; }
+.ill-pick { display: flex; align-items: center; gap: var(--space-2); }
+.ill-pick img { flex: none; }
+.reg-nums { display: flex; flex-direction: column; gap: var(--space-2); }
+.inline { display: flex; align-items: center; gap: var(--space-2); }
+.inline label { flex: none; min-width: 2.5em; }
+.reg-nums .inline select, .reg-nums .inline input { width: 96px; flex: none; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chip-add { align-self: flex-start; border-style: dashed; }
+.ing-picker { display: flex; flex-direction: column; gap: var(--space-2); background: var(--color-surface); border-radius: var(--radius-md); padding: var(--space-3); }
+details.more summary { font-weight: 700; min-height: var(--tap); display: flex; align-items: center; cursor: pointer; }
+details.more[open] { display: flex; flex-direction: column; gap: var(--space-2); }
+
 /* 0件・空のときの表示 */
 .empty { text-align: center; padding: var(--space-8) var(--space-6); display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
 .empty p { margin: 0; }

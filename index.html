@@ -38,6 +38,7 @@
   <symbol id="i-web" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4h4M12 8v4l3 2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
 </svg>
 
 <div class="app" id="app">
@@ -167,7 +168,73 @@
       <button class="icon-btn" type="button" id="reg-close" aria-label="登録をやめる"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
       <h1 id="h-register">レシピを登録</h1>
     </div>
-    <div class="section"><p class="todo-note">登録の入力欄はステップ6で入ります</p></div>
+    <form class="form" id="reg-form" novalidate>
+      <!-- コピーした内容から入れる（自動で振り分けるのはステップ7） -->
+      <div class="paste-box">
+        <p class="group-title">コピーした内容から入れる（任意）</p>
+        <input type="url" id="r-url" aria-label="元のURL" placeholder="URL（Instagram・YouTube・Webなど）" autocomplete="off">
+        <textarea id="r-all" rows="3" aria-label="説明文" placeholder="説明文やレシピの文章を丸ごと貼り付け"></textarea>
+        <button type="button" class="btn-sub" id="r-split">下の欄に自動で入れる</button>
+        <p class="muted" id="r-msg" role="status"></p>
+      </div>
+
+      <div class="group">
+        <p class="group-title">基本</p>
+        <label for="r-name">料理名（必須）</label>
+        <input type="text" id="r-name" aria-describedby="e-name" autocomplete="off">
+        <p class="err" id="e-name"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>料理名を入力してください</p>
+
+        <p class="field-label" id="l-kind">種類</p>
+        <div class="seg seg-form" role="group" aria-labelledby="l-kind" id="r-kind"></div>
+
+        <label for="r-ill">イラスト（必須）</label>
+        <div class="ill-pick">
+          <img id="r-ill-img" src="img/dishes/23-sauce.svg" width="44" height="44" alt="" hidden>
+          <select id="r-ill" aria-describedby="e-ill"></select>
+        </div>
+        <p class="err" id="e-ill"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>イラストを選んでください</p>
+
+        <p class="field-label" id="l-sys">系統（必須）</p>
+        <div class="seg seg-form" role="group" aria-labelledby="l-sys" aria-describedby="e-sys" id="r-sys" tabindex="-1"></div>
+        <p class="err" id="e-sys"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>系統を選んでください（ソース・たれは「なし」）</p>
+
+        <div class="reg-nums">
+          <div class="inline"><label for="r-sv">人数</label><select id="r-sv"></select><span class="muted">人前</span></div>
+          <div class="inline"><label for="r-time">時間</label><input type="text" id="r-time" inputmode="numeric" placeholder="任意" aria-describedby="e-time" autocomplete="off"><span class="muted">分</span></div>
+        </div>
+        <p class="err" id="e-time"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>1以上の数字で入力してください</p>
+      </div>
+
+      <div class="group">
+        <p class="group-title" id="l-ings">主な食材（必須）</p>
+        <p class="muted">「作れる料理」を探すときに使います。押すと外せます</p>
+        <div class="chips" id="r-ings" role="group" aria-labelledby="l-ings" aria-describedby="e-ings" tabindex="-1"></div>
+        <button type="button" class="chip small chip-add" id="r-ings-open" aria-expanded="false" aria-controls="r-ings-panel">＋ 食材を選ぶ</button>
+        <div class="ing-picker" id="r-ings-panel" hidden>
+          <div class="seg seg-form" role="group" aria-label="食材のカテゴリ" id="r-ings-cat"></div>
+          <div class="chips" id="r-ings-all"></div>
+        </div>
+        <p class="err" id="e-ings"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>主な食材を1つ以上選んでください（ソース・たれは種類を「その他」にすると0個で保存できます）</p>
+        <label for="r-buy">買い足し食材（任意）</label>
+        <input type="text" id="r-buy" placeholder="例：バゲット、レモン" aria-describedby="r-buy-help" autocomplete="off">
+        <p class="muted" id="r-buy-help">食材ボタンにない、たまに買うもの。「作れる」の判定には使いません</p>
+      </div>
+
+      <div class="group">
+        <p class="group-title">材料と作り方</p>
+        <label for="r-mat">材料（1行に1つ）</label>
+        <textarea id="r-mat" rows="5" placeholder="豚こま肉 200g&#10;キャベツ 1/4個&#10;【たれ】&#10;醤油 大さじ1" aria-describedby="r-mat-help"></textarea>
+        <p class="muted" id="r-mat-help">「名前 分量」の形で。【たれ】のように書いた行は見出しになります</p>
+        <label for="r-steps">作り方（1行に1手順）</label>
+        <textarea id="r-steps" rows="5" placeholder="キャベツをざく切りにする"></textarea>
+      </div>
+
+      <details class="more">
+        <summary>メモ・その他</summary>
+        <label for="r-memo">メモ</label>
+        <textarea id="r-memo" rows="3"></textarea>
+      </details>
+    </form>
   </main>
 
   <!-- ========== 6 設定 ========== -->

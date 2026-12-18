@@ -571,8 +571,7 @@ function changeServings(delta) {
 $('sv-minus').addEventListener('click', () => changeServings(-1));
 $('sv-plus').addEventListener('click', () => changeServings(1));
 // 「…」メニューの編集・削除（ステップ6で入れる）
-$('m-edit').addEventListener('click', () => { closeMenu(); showToast('編集はステップ6で入ります'); });
-$('m-del').addEventListener('click', () => { closeMenu(); showToast('削除はステップ6で入ります'); });
+// 「…」メニューの「編集する」「削除する」はステップ6の部分でつなぐ
 // カードを押したら詳細へ（どの画面のカードでも）
 document.addEventListener('click', (e) => {
   const c = e.target.closest('[data-open]');
@@ -1316,6 +1315,437 @@ document.addEventListener('visibilitychange', () => {
   if (view.current === 'today') renderToday();
 });
 
+/* =========================================================
+   ステップ6：レシピを登録・編集（手入力）
+   保存の形（ブラウザの中）：
+     myRecipes     … 自分で登録・編集したレシピの一覧
+     hiddenBundled … 編集・削除した同梱レシピの id（元の同梱レシピは隠す）
+     draft         … 新しく登録するときの書きかけ（保存すると消える）
+     unbacked      … 書き出していない新しいレシピの数（ステップ9のバックアップで0に戻す）
+   同梱レシピを編集したときは、同じ id のまま自分のレシピとして保存し、元を隠す
+   （今日の献立・これまでの献立・人数の記録がそのままつながるように）
+   ========================================================= */
+const reg = {
+  editingId: null,   // 編集中のレシピの id（新しく登録するときは null）
+  kind: '主菜',
+  sys: '',
+  ings: [],          // 主な食材（選んだ順）
+  pickCat: '肉',     // 「＋ 食材を選ぶ」で見ているカテゴリ
+  initial: '',       // 開いたときの内容（×で閉じるときに、変えたかどうかを比べる）
+  ready: false,      // openRegister で準備済みか
+};
+
+/* ---------------------------------------------------------
+   材料の文字 ⇔ 材料のデータ
+   1行に1つ「名前 分量」。【たれ】のような行は見出し（グループ）
+   --------------------------------------------------------- */
+const GROUP_LINE = /^[【［\[〈＜<■◆●]\s*(.+?)\s*[】］\]〉＞>]?$/;
+// 分量の文字を「数字の前・数値・数字の後ろ」に分ける（例：大さじ1と1/2 → 大さじ／1と1/2／''）
+function splitAmount(text) {
+  const s = String(text || '').trim()
+    .replace(/[０-９．／]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)) // 全角の数字→半角
+    .replace(/[~～]/g, '〜');
+  const num = '\\d+(?:\\.\\d+)?(?:と\\d+\\/\\d+|\\/\\d+)?';
+  const m = s.match(new RegExp('^(各?(?:大さじ|小さじ|カップ)?)\\s*(' + num + '(?:〜' + num + ')?)(.*)$'));
+  // 「大さじ1と小さじ2」のように2つの単位が続くものは、計算せずそのまま出す
+  if (m && !/^と(大さじ|小さじ)/.test(m[3])) return { a: m[1], q: m[2], b: m[3].trim() };
+  return { a: s, q: '', b: '' }; // 「少々」「適量」など数字のないもの
+}
+// 材料1行を { n, a, q, b } にする
+function parseMaterialLine(line) {
+  const amountStart = '(?:各\\s*)?(?:大さじ|小さじ|カップ|少々|適量|適宜|ひとつまみ|たっぷり|お好みで|[0-9０-９])';
+  let m = line.match(new RegExp('^(.+?)[\\s　]+(' + amountStart + '.*)$'));
+  if (!m) m = line.match(new RegExp('^(.*?[^0-9０-９\\s　])(' + amountStart + '.*)$')); // 「キャベツ1/4個」のように続いているとき
+  if (!m) return { n: line, a: '', q: '', b: '' };
+  return Object.assign({ n: m[1].trim() }, splitAmount(m[2]));
+}
+function parseMaterials(text) {
+  const ings = [];
+  let group = '';
+  String(text || '').split('\n').forEach((raw) => {
+    const line = raw.trim().replace(/^[・\-*＊]\s*/, '');
+    if (!line) return;
+    const g = line.match(GROUP_LINE);
+    if (g && /^[【［\[〈＜<■◆●]/.test(line)) { group = g[1]; return; }
+    const ing = parseMaterialLine(line);
+    ing.g = group;
+    ings.push(ing);
+  });
+  return ings;
+}
+function materialsToText(ings) {
+  const lines = [];
+  let group = '';
+  (ings || []).forEach((ing) => {
+    if ((ing.g || '') !== group) { group = ing.g || ''; if (group) lines.push('【' + group + '】'); }
+    const amount = (ing.a || '') + (ing.q || '') + (ing.b || '');
+    lines.push(amount ? ing.n + ' ' + amount : ing.n);
+  });
+  return lines.join('\n');
+}
+// 作り方：1行に1手順。行頭の「1.」「①」「手順1」などの番号は取る
+function parseSteps(text) {
+  return String(text || '').split('\n')
+    .map((s) => s.trim().replace(/^(?:手順\s*)?(?:\d+|[①-⑳])\s*[.．、:：)）]?\s*/, '').trim())
+    .filter(Boolean);
+}
+// URL から出どころを決める
+function sourceOf(url) {
+  if (!url) return '自作';
+  if (/youtu\.?be/i.test(url)) return 'YouTube';
+  if (/instagram\.com/i.test(url)) return 'Instagram';
+  return 'Web';
+}
+
+/* ---------------------------------------------------------
+   フォームの中身を読む・入れる
+   --------------------------------------------------------- */
+const REG_FIELDS = ['r-url', 'r-all', 'r-name', 'r-ill', 'r-sv', 'r-time', 'r-buy', 'r-mat', 'r-steps', 'r-memo'];
+function readForm() {
+  const d = { kind: reg.kind, sys: reg.sys, ings: reg.ings.slice() };
+  REG_FIELDS.forEach((id) => { d[id] = $(id).value; });
+  return d;
+}
+function writeForm(d) {
+  REG_FIELDS.forEach((id) => { $(id).value = d[id] === undefined ? '' : d[id]; });
+  if (!$('r-sv').value) $('r-sv').value = '2';
+  reg.kind = KINDS.includes(d.kind) ? d.kind : '主菜';
+  reg.sys = SYSTEMS.includes(d.sys) ? d.sys : '';
+  reg.ings = Array.isArray(d.ings) ? d.ings.slice() : [];
+}
+function emptyForm() {
+  return { kind: '主菜', sys: '', ings: [], 'r-sv': '2' };
+}
+function formFromRecipe(r) {
+  return {
+    kind: r.kind, sys: r.sys || '', ings: (r.main || []).slice(),
+    'r-url': r.url || '', 'r-all': '', 'r-name': r.name, 'r-ill': r.ill ? String(r.ill) : '',
+    'r-sv': String(r.sv || 2), 'r-time': r.time ? String(r.time) : '',
+    'r-buy': (r.buy || []).join('、'), 'r-mat': materialsToText(r.ings),
+    'r-steps': (r.steps || []).join('\n'), 'r-memo': r.memo || '',
+  };
+}
+// 何も入っていないか（人数2・種類「主菜」は初期値なので空とみなす）
+function isFormEmpty(d) {
+  const blank = REG_FIELDS.every((id) => !String(d[id] || '').trim() || (id === 'r-sv' && d[id] === '2'));
+  return blank && !d.sys && !d.ings.length && d.kind === '主菜';
+}
+
+// 書きかけ（新しく登録するときだけ）。入力のたびに残す
+function saveDraft() {
+  if (reg.editingId || view.current !== 'register') return;
+  const d = readForm();
+  if (isFormEmpty(d)) store.remove('draft');
+  else store.set('draft', d);
+}
+
+/* ---------------------------------------------------------
+   登録画面を開く（r があれば編集）
+   --------------------------------------------------------- */
+function openRegister(r) {
+  prepareRegister(r || null);
+  go('register');
+}
+function prepareRegister(r) {
+  reg.editingId = r ? r.id : null;
+  reg.ready = true;
+  reg.pickCat = '肉';
+  $('h-register').textContent = r ? 'レシピを編集' : 'レシピを登録';
+  $('reg-close').setAttribute('aria-label', r ? '編集をやめる' : '登録をやめる');
+  clearErrors();
+  $('r-msg').textContent = '';
+  $('r-ings-panel').hidden = true;
+  $('r-ings-open').setAttribute('aria-expanded', 'false');
+  writeForm(r ? formFromRecipe(r) : emptyForm());
+  reg.initial = JSON.stringify(readForm());
+
+  // 新しく登録するとき：書きかけがあれば続きから
+  const draft = r ? null : store.get('draft', null);
+  if (draft && typeof draft === 'object' && !Array.isArray(draft)) {
+    writeForm(Object.assign(emptyForm(), draft));
+    const msg = $('r-msg');
+    msg.textContent = '書きかけの内容を戻しました。';
+    const discard = el('button', 'link', '消して最初から');
+    discard.type = 'button';
+    discard.addEventListener('click', () => {
+      store.remove('draft');
+      writeForm(emptyForm());
+      drawRegister();
+      $('r-msg').textContent = '書きかけを消しました';
+      $('r-name').focus();
+    });
+    msg.appendChild(discard);
+  }
+}
+
+function drawRegister() {
+  // 種類・系統の切り替え
+  renderSegment($('r-kind'), KINDS, reg.kind, (k) => { reg.kind = k; drawRegister(); saveDraft(); });
+  renderSegment($('r-sys'), SYSTEMS, reg.sys, (s) => { reg.sys = s; showError('e-sys', null, false); drawRegister(); saveDraft(); });
+  // 系統は「和」と出し、読み上げでは「和食」と読む
+  $('r-sys').querySelectorAll('button').forEach((b) => { if (SYSTEM_LABELS[b.textContent]) b.setAttribute('aria-label', SYSTEM_LABELS[b.textContent]); });
+
+  // イラストの見本
+  const ill = ILLUSTRATIONS.find((x) => String(x.no) === $('r-ill').value);
+  $('r-ill-img').hidden = !ill;
+  if (ill) $('r-ill-img').src = 'img/dishes/' + ill.file;
+
+  // 選んだ主な食材（押すと外す）
+  const chosen = $('r-ings');
+  chosen.innerHTML = '';
+  reg.ings.forEach((name) => {
+    const b = el('button', 'chip small');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', 'true');
+    b.appendChild(el('span', 'check', '✓'));
+    b.firstChild.setAttribute('aria-hidden', 'true');
+    b.appendChild(document.createTextNode(name));
+    b.setAttribute('aria-label', name + '（選択中。押すと外します）');
+    b.addEventListener('click', () => { toggleRegIng(name); });
+    chosen.appendChild(b);
+  });
+  if (!reg.ings.length) chosen.appendChild(el('span', 'muted', 'まだ選んでいません'));
+
+  // 「＋ 食材を選ぶ」の中身（カテゴリごとの食材ボタン）
+  if (!$('r-ings-panel').hidden) {
+    renderSegment($('r-ings-cat'), CATEGORIES, reg.pickCat, (c) => { reg.pickCat = c; drawRegister(); });
+    const all = $('r-ings-all');
+    all.innerHTML = '';
+    getAllIngredients().filter((x) => x.cat === reg.pickCat).forEach((x) => {
+      const b = el('button', 'chip small');
+      b.type = 'button';
+      const on = reg.ings.includes(x.name);
+      b.setAttribute('aria-pressed', String(on));
+      const check = el('span', 'check', '✓');
+      check.setAttribute('aria-hidden', 'true');
+      b.appendChild(check);
+      b.appendChild(document.createTextNode(x.name));
+      b.addEventListener('click', () => { toggleRegIng(x.name); });
+      all.appendChild(b);
+    });
+  }
+
+  setDock('');
+  const save = el('button', 'btn', '保存する');
+  save.type = 'button';
+  save.addEventListener('click', saveRecipe);
+  $('dock-action').appendChild(save);
+}
+RENDERERS.register = () => {
+  if (!reg.ready) prepareRegister(null); // 「＋ 登録」などから直接来たときは新しく登録
+  reg.ready = false;
+  drawRegister();
+};
+
+function toggleRegIng(name) {
+  reg.ings = reg.ings.includes(name) ? reg.ings.filter((x) => x !== name) : reg.ings.concat(name);
+  if (reg.ings.length) showError('e-ings', null, false);
+  drawRegister();
+  saveDraft();
+}
+
+/* ---------------------------------------------------------
+   入力のチェック
+   --------------------------------------------------------- */
+function showError(errId, inputId, on) {
+  $(errId).classList.toggle('on', on);
+  if (inputId) {
+    if (on) $(inputId).setAttribute('aria-invalid', 'true');
+    else $(inputId).removeAttribute('aria-invalid');
+  }
+}
+function clearErrors() {
+  [['e-name', 'r-name'], ['e-ill', 'r-ill'], ['e-sys', null], ['e-time', 'r-time'], ['e-ings', null]].forEach(([e, i]) => showError(e, i, false));
+}
+// 時間：空ならOK。入っていれば1以上の整数（全角の数字も受け付ける）
+function readTime() {
+  const s = $('r-time').value.normalize('NFKC').trim();
+  if (!s) return { ok: true, value: null };
+  return /^\d+$/.test(s) && Number(s) >= 1 ? { ok: true, value: Number(s) } : { ok: false, value: null };
+}
+// まちがいを赤い文で出し、最初のまちがいの欄へ移る。問題なければ true
+function validateRecipe() {
+  const checks = [
+    ['e-name', 'r-name', !$('r-name').value.trim(), $('r-name')],
+    ['e-ill', 'r-ill', !$('r-ill').value, $('r-ill')],
+    ['e-sys', null, !reg.sys, $('r-sys')],
+    ['e-time', 'r-time', !readTime().ok, $('r-time')],
+    ['e-ings', null, !reg.ings.length && reg.kind !== 'その他', $('r-ings')], // ソース・たれ（その他）は0個でもよい
+  ];
+  let first = null;
+  checks.forEach(([errId, inputId, bad, target]) => {
+    showError(errId, inputId, bad);
+    if (bad && !first) first = target;
+  });
+  if (first) {
+    first.scrollIntoView({ block: 'center' });
+    first.focus({ preventScroll: true });
+    return false;
+  }
+  return true;
+}
+// 入力し直したら、その欄のエラーを消す
+$('r-name').addEventListener('input', () => { if ($('r-name').value.trim()) showError('e-name', 'r-name', false); });
+$('r-time').addEventListener('input', () => { if (readTime().ok) showError('e-time', 'r-time', false); });
+$('r-ill').addEventListener('change', () => { if ($('r-ill').value) showError('e-ill', 'r-ill', false); drawRegister(); });
+
+/* ---------------------------------------------------------
+   保存する
+   --------------------------------------------------------- */
+async function saveRecipe() {
+  if (!validateRecipe()) return;
+  const name = $('r-name').value.trim();
+  const url = $('r-url').value.trim();
+
+  // 新しく登録するとき：同じ料理名か同じURLのレシピがあれば、保存する前に知らせる
+  if (!reg.editingId) {
+    const same = getAllRecipes().find((x) => normalizeWord(x.name) === normalizeWord(name) || (url && x.url === url));
+    if (same) {
+      const sameUrl = url && same.url === url;
+      const ok = await confirmDialog({
+        title: '同じレシピがすでにあります',
+        text: '「' + same.name + '」がレシピ帳に登録されています' + (sameUrl ? '（同じURL）' : '') + '。それでも保存しますか？',
+        okLabel: '保存する',
+      });
+      if (!ok) return;
+    }
+  }
+
+  const data = {
+    name,
+    kind: reg.kind,
+    sys: reg.sys,
+    ill: Number($('r-ill').value),
+    time: readTime().value,
+    sv: Number($('r-sv').value) || 2,
+    main: reg.ings.slice(),
+    buy: $('r-buy').value.split(/[、,，\s　]+/).map((x) => x.trim()).filter(Boolean),
+    ings: parseMaterials($('r-mat').value),
+    steps: parseSteps($('r-steps').value),
+    url: url || '',
+    src: sourceOf(url),
+    memo: $('r-memo').value.trim(),
+  };
+
+  const mine = getMyRecipes();
+  let id;
+  if (reg.editingId) {
+    id = reg.editingId;
+    const old = findRecipe(id) || {};
+    const updated = Object.assign({}, old, data, { id });
+    if (!data.time) delete updated.time;
+    const i = mine.findIndex((x) => x.id === id);
+    if (i >= 0) mine[i] = updated;
+    else mine.push(updated); // 同梱レシピを直したとき：自分のレシピとして保存して
+    if (BUNDLED_RECIPES.some((x) => x.id === id)) { // 元の同梱レシピは隠す
+      const hidden = getHiddenIds();
+      if (!hidden.includes(id)) store.set('hiddenBundled', hidden.concat(id));
+    }
+  } else {
+    id = 'm' + Date.now().toString(36);
+    const created = Object.assign({ id }, data);
+    if (!data.time) delete created.time;
+    mine.push(created);
+  }
+  if (!store.set('myRecipes', mine)) {
+    showToast('保存できませんでした。ブラウザの空き容量を確かめてください', { ms: 8000 });
+    return;
+  }
+
+  const wasNew = !reg.editingId;
+  store.remove('draft'); // 保存したら書きかけは消す
+  reg.initial = JSON.stringify(readForm());
+  view.detailId = id;
+  if (wasNew) {
+    // 新しく登録したら詳細へ（戻るで登録画面に戻らないようにする）
+    go('detail');
+    view.history = view.history.filter((s) => s !== 'register');
+    // レシピはこの端末の中だけにあるので、書き出しを勧める
+    const unbacked = (Number(store.get('unbacked', 0)) || 0) + 1;
+    store.set('unbacked', unbacked);
+    showToast('保存しました。レシピはこの端末の中だけにあります。消えたときに備えて、書き出しておきましょう（未バックアップ' + unbacked + '件）', {
+      actions: [
+        { label: 'あとで', onClick: () => {} },
+        { label: '書き出す', solid: true, onClick: () => showToast('書き出しはステップ9で入ります') },
+      ],
+    });
+  } else {
+    goBack(); // 編集は、開いていた詳細に戻る
+    showToast('保存しました');
+  }
+}
+
+/* ---------------------------------------------------------
+   ×で閉じる（変えたところがあれば確認）
+   --------------------------------------------------------- */
+$('reg-close').addEventListener('click', async () => {
+  const changed = JSON.stringify(readForm()) !== reg.initial;
+  if (changed) {
+    const ok = await confirmDialog({
+      title: '変更を保存せずに閉じますか？',
+      text: reg.editingId ? '変更した内容は消えます。' : '入力した内容は消えます。',
+      okLabel: '閉じる',
+      danger: true,
+    });
+    if (!ok) return;
+    if (!reg.editingId) store.remove('draft');
+  }
+  goBack();
+});
+
+// 入力のたびに書きかけを残す
+$('reg-form').addEventListener('input', saveDraft);
+$('reg-form').addEventListener('submit', (e) => e.preventDefault()); // Enterで画面が読み込み直されないように
+// 自動で入れる（ステップ7で作る）
+$('r-split').addEventListener('click', () => showToast('自動で入れる機能はステップ7で入ります'));
+// 「＋ 食材を選ぶ」を開く・閉じる
+$('r-ings-open').addEventListener('click', () => {
+  const panel = $('r-ings-panel');
+  panel.hidden = !panel.hidden;
+  $('r-ings-open').setAttribute('aria-expanded', String(!panel.hidden));
+  $('r-ings-open').textContent = panel.hidden ? '＋ 食材を選ぶ' : '食材の一覧を閉じる';
+  drawRegister();
+});
+
+// 選択肢を入れる（イラスト23種類・人数1〜10）
+(function fillRegisterOptions() {
+  const ill = $('r-ill');
+  ill.appendChild(new Option('選んでください', ''));
+  ILLUSTRATIONS.forEach((x) => ill.appendChild(new Option(x.name, String(x.no))));
+  for (let n = 1; n <= 10; n += 1) $('r-sv').appendChild(new Option(String(n), String(n)));
+})();
+
+/* ---------------------------------------------------------
+   詳細の「…」メニュー：編集する・削除する
+   --------------------------------------------------------- */
+$('m-edit').addEventListener('click', () => {
+  closeMenu();
+  const r = findRecipe(view.detailId);
+  if (r) openRegister(r);
+});
+$('m-del').addEventListener('click', async () => {
+  closeMenu();
+  const r = findRecipe(view.detailId);
+  if (!r) return;
+  const ok = await confirmDialog({
+    title: '「' + r.name + '」を削除しますか？',
+    text: '元に戻せません。今日の献立からも外れます。これまでの献立には料理名だけ残ります。',
+    okLabel: '削除する',
+    danger: true,
+  });
+  if (!ok) return;
+  store.set('myRecipes', getMyRecipes().filter((x) => x.id !== r.id));
+  if (BUNDLED_RECIPES.some((x) => x.id === r.id)) {
+    const hidden = getHiddenIds();
+    if (!hidden.includes(r.id)) store.set('hiddenBundled', hidden.concat(r.id));
+  }
+  if (isInToday(r.id)) removeFromToday(r.id);
+  const sv = store.get('servings', {}) || {};
+  if (sv[r.id]) { delete sv[r.id]; store.set('servings', sv); }
+  goBack();
+  showToast('削除しました');
+});
+
 /* ---------------------------------------------------------
    ボタンのつなぎこみ
    --------------------------------------------------------- */
@@ -1328,9 +1758,8 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]');
   if (b) go(b.dataset.go);
 });
-// 詳細の「戻る」・登録の「×」（×で閉じるときの確認はステップ6で入れる）
+// 詳細の「戻る」（登録の「×」はステップ6の部分でつなぐ）
 $('detail-back').addEventListener('click', goBack);
-$('reg-close').addEventListener('click', goBack);
 
 /* ---------------------------------------------------------
    はじめに表示する
