@@ -6,6 +6,8 @@
 /* ===== 土台 ===== */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* 2回タップで拡大する動きを止める（2本指で広げる拡大はそのまま使える） */
+html { touch-action: manipulation; }
 body {
   font-family: var(--font-family);
   background: var(--color-page-pc);
@@ -37,6 +39,9 @@ button { cursor: pointer; }
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  /* iPhone のカメラ・時計の部分は、スクロールしない余白として空けておく（中身が下に入り込まないように） */
+  padding-top: var(--safe-top);
+  box-sizing: border-box;
 }
 @media (min-width: 600px) {
   .app { border-left: 1px solid var(--color-line); border-right: 1px solid var(--color-line); }
@@ -48,7 +53,6 @@ button { cursor: pointer; }
   overflow-y: auto;
   display: none;
   flex-direction: column;
-  padding-top: var(--safe-top);
   padding-bottom: 180px; /* 下の固定ボタンとタブに隠れないための余白 */
 }
 .screen.on { display: flex; }
