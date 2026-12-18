@@ -436,6 +436,276 @@ function renderBook() {
 RENDERERS.book = renderBook;
 $('book-q').addEventListener('input', renderBook);
 
+/* =========================================================
+   ステップ2：食材を選ぶ → 作れる料理
+   ========================================================= */
+
+// 選んでいる食材（保存しない：アプリを開くたびに空から。「もう1品探す」で戻ったときはそのまま）
+const pick = {
+  selected: new Set(),
+  cat: '肉',          // 開いたときのカテゴリ
+  kind: 'すべて',     // 作れる料理の絞り込み
+};
+
+// 食材ボタンの一覧（基本の64種＋設定で足した食材。足す仕組みはステップ8）
+function getAllIngredients() {
+  const custom = store.get('customIngredients', []);
+  return INGREDIENTS.concat(Array.isArray(custom) ? custom.map((c) => ({ name: c.name, cat: c.cat, words: [] })) : []);
+}
+// 常備調味料でオンのものの名前（設定で変えたものはステップ8で保存する）
+function getStockOnNames() {
+  const saved = store.get('stock', null);
+  const list = Array.isArray(saved) ? saved : SEASONINGS;
+  return list.filter((s) => s.on).map((s) => s.name);
+}
+
+/* ---------------------------------------------------------
+   食材を選ぶ（ホーム）
+   --------------------------------------------------------- */
+function renderHome() {
+  // カテゴリのタブ
+  const tabs = $('cat-tabs');
+  tabs.innerHTML = '';
+  CATEGORIES.forEach((c) => {
+    const b = el('button', 'cat', c);
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(c === pick.cat));
+    b.setAttribute('aria-controls', 'ing-panel');
+    b.tabIndex = c === pick.cat ? 0 : -1;
+    b.addEventListener('click', () => { pick.cat = c; $('ing-q').value = ''; renderHome(); });
+    tabs.appendChild(b);
+  });
+
+  // 検索中は全カテゴリから探し、そうでなければ今のカテゴリの食材を出す
+  const query = $('ing-q').value.trim();
+  const all = getAllIngredients();
+  let list;
+  if (query) {
+    const q = normalizeWord(query);
+    const canonical = resolveWord(query);
+    list = all.filter((ing) => ing.name === canonical
+      || normalizeWord(ing.name).includes(q)
+      || ing.words.some((w) => normalizeWord(w).includes(q)));
+  } else {
+    list = all.filter((ing) => ing.cat === pick.cat);
+  }
+  $('ing-panel').setAttribute('aria-label', query ? '「' + query + '」の検索結果' : pick.cat + 'の食材');
+  $('ing-search-note').hidden = !query || !list.length;
+  $('ing-search-note').textContent = query ? 'すべてのカテゴリから探しています' : '';
+
+  // 食材ボタン（選んだものは ✓ とオレンジ）
+  const chips = $('ing-chips');
+  chips.innerHTML = '';
+  list.forEach((ing) => {
+    const b = el('button', 'chip');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(pick.selected.has(ing.name)));
+    const check = el('span', 'check', '✓');
+    check.setAttribute('aria-hidden', 'true');
+    b.appendChild(check);
+    b.appendChild(document.createTextNode(ing.name));
+    b.addEventListener('click', () => {
+      if (pick.selected.has(ing.name)) pick.selected.delete(ing.name);
+      else pick.selected.add(ing.name);
+      b.setAttribute('aria-pressed', String(pick.selected.has(ing.name)));
+      updateHomeDock();
+    });
+    chips.appendChild(b);
+  });
+
+  // 検索で見つからないとき：設定から足せることを案内する
+  const empty = $('ing-empty');
+  empty.innerHTML = '';
+  if (!list.length) {
+    const box = el('div', 'empty');
+    box.appendChild(el('p', 'title', '「' + query + '」は見つかりません'));
+    box.appendChild(el('p', 'muted', '設定から食材を追加できます'));
+    const b = el('button', 'btn-sub', '設定を開く');
+    b.type = 'button';
+    b.addEventListener('click', () => go('settings'));
+    box.appendChild(b);
+    empty.appendChild(box);
+  }
+  updateHomeDock();
+}
+// 画面下の「作れる料理を見る（N個）」。何も選んでいなければ押せない
+function updateHomeDock() {
+  if (view.current !== 'home') return;
+  const n = pick.selected.size;
+  setDock('', n ? '' : '食材を1つ以上選んでください');
+  const b = el('button', 'btn', n ? '作れる料理を見る（' + n + '個）' : '作れる料理を見る');
+  b.type = 'button';
+  b.disabled = !n;
+  if (!n) b.setAttribute('aria-describedby', 'dock-note');
+  b.addEventListener('click', () => { if (pick.selected.size) go('results'); });
+  $('dock-action').appendChild(b);
+}
+RENDERERS.home = renderHome;
+$('ing-q').addEventListener('input', renderHome);
+// カテゴリのタブは左右の矢印キーでも移れる
+$('cat-tabs').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const i = CATEGORIES.indexOf(pick.cat);
+  const next = (i + (e.key === 'ArrowRight' ? 1 : CATEGORIES.length - 1)) % CATEGORIES.length;
+  pick.cat = CATEGORIES[next];
+  $('ing-q').value = '';
+  renderHome();
+  $('cat-tabs').children[next].focus();
+});
+
+/* ---------------------------------------------------------
+   作れるかどうかの判定
+   主な食材が「選んだ食材＋常備でオンの調味料」にすべてあれば「作れる」、1つだけ足りなければ「あと1つ」。
+   トマトとトマト缶のように置き換えられる食材は、どちらかがあればよい。主な食材が0個のレシピ（ソース類）は出さない
+   --------------------------------------------------------- */
+function partnersOf(name) {
+  const group = SUBSTITUTES.find((g) => g.includes(name));
+  return group || [name];
+}
+function judgeRecipe(r, have) {
+  const main = r.main || [];
+  if (!main.length) return null;
+  const missing = main.filter((m) => !partnersOf(m).some((p) => have.has(p)));
+  // 選んだ食材をいくつ使うか（並び順に使う）
+  const used = main.filter((m) => partnersOf(m).some((p) => pick.selected.has(p))).length;
+  return { missing, used };
+}
+function findMakeable() {
+  const have = new Set([...pick.selected, ...getStockOnNames()]);
+  const can = [], one = [];
+  getAllRecipes().forEach((r) => {
+    const j = judgeRecipe(r, have);
+    if (!j || j.used === 0) return; // 選んだ食材を1つも使わない料理は出さない
+    if (j.missing.length === 0) can.push({ r, used: j.used });
+    else if (j.missing.length === 1) one.push({ r, used: j.used, miss: j.missing[0] });
+  });
+  // 選んだ食材を多く使う料理ほど上、同じなら調理時間が短い順（時間がないものは後ろ）
+  const order = (a, b) => (b.used - a.used) || ((a.r.time || 999) - (b.r.time || 999));
+  can.sort(order);
+  one.sort(order);
+  return { can, one };
+}
+
+/* ---------------------------------------------------------
+   作れる料理
+   --------------------------------------------------------- */
+function renderResults() {
+  if (!pick.selected.size) { go('home', { back: true }); return; }
+  const { can, one } = findMakeable();
+  const byKind = (x) => pick.kind === 'すべて' || x.r.kind === pick.kind;
+  const canK = can.filter(byKind);
+  const oneK = one.filter(byKind);
+
+  // 数字のまとめと、選んだ食材（「変更」で食材を選ぶ画面へ）
+  const sum = $('res-sum');
+  sum.innerHTML = '';
+  [[canK.length, '品 作れる'], [oneK.length, '品 あと1つ']].forEach(([n, label]) => {
+    const d = el('div');
+    d.appendChild(el('strong', '', String(n)));
+    d.appendChild(el('span', '', label));
+    sum.appendChild(d);
+  });
+  const selRow = el('div', 'selb');
+  selRow.appendChild(el('span', '', [...pick.selected].join('・')));
+  const change = el('button', 'link', '変更');
+  change.type = 'button';
+  change.setAttribute('aria-label', '選んだ食材を変更');
+  change.addEventListener('click', () => go('home'));
+  selRow.appendChild(change);
+  sum.appendChild(selRow);
+
+  renderSegment($('kind-filter'), ['すべて'].concat(KINDS), pick.kind, (k) => { pick.kind = k; renderResults(); });
+
+  const body = $('results-body');
+  body.innerHTML = '';
+
+  // 1品も出ないとき：お皿と虫めがねのイラスト＋次にできること
+  if (!can.length && !one.length) {
+    $('res-sum').hidden = true;
+    $('kind-filter').hidden = true;
+    body.appendChild(emptyState({
+      image: 'empty-search.svg',
+      title: 'この食材で作れる料理が見つかりませんでした',
+      text: '食材を増やすか、ネットで探してみましょう',
+      buttons: [
+        { label: '食材を変える', onClick: () => go('home') },
+        { label: 'レシピを登録する', onClick: () => go('register') },
+      ],
+    }));
+    return;
+  }
+  $('res-sum').hidden = false;
+  $('kind-filter').hidden = false;
+
+  // 「今ある材料で作れる」
+  const s1 = el('div', 'section');
+  const h1 = el('h2', 'section-title', '今ある材料で作れる');
+  h1.appendChild(el('small', '', '常備の調味料も使います'));
+  s1.appendChild(h1);
+  if (canK.length) {
+    const list = el('div', 'list');
+    canK.forEach((x) => list.appendChild(recipeCard(x.r)));
+    s1.appendChild(list);
+  } else {
+    s1.appendChild(el('p', 'muted none-note', pick.kind === 'すべて' ? 'ありません' : '「' + pick.kind + '」はありません'));
+  }
+  body.appendChild(s1);
+
+  // 「あと1つで作れる」（足りない食材を「＋〇〇」で出す）
+  if (oneK.length) {
+    const s2 = el('div', 'section');
+    s2.appendChild(el('h2', 'section-title', 'あと1つで作れる'));
+    const list = el('div', 'list');
+    oneK.forEach((x) => {
+      const miss = el('span', 'miss');
+      miss.appendChild(el('span', 'sr-only', '足りない食材：'));
+      miss.appendChild(document.createTextNode('＋' + partnersOf(x.miss).join('か')));
+      list.appendChild(recipeCard(x.r, miss));
+    });
+    s2.appendChild(list);
+    body.appendChild(s2);
+  }
+}
+RENDERERS.results = renderResults;
+
+/* ---------------------------------------------------------
+   Webで探す：選んだ食材でレシピサイトの検索結果を新しいタブで開く
+   --------------------------------------------------------- */
+const WEB_SITES = [
+  { label: 'クックパッドで探す', url: (q) => 'https://cookpad.com/jp/search/' + encodeURIComponent(q) },
+  { label: 'クラシルで探す', url: (q) => 'https://www.kurashiru.com/search?query=' + encodeURIComponent(q) },
+  { label: 'Googleで探す', url: (q) => 'https://www.google.com/search?q=' + encodeURIComponent(q + ' レシピ') },
+];
+let webReturnFocus = null;
+function openWebSheet() {
+  // 「手羽先・手羽元」のようなまとめ名は、検索では最初の言葉だけにする
+  const words = [...pick.selected].map((n) => n.split('・')[0]);
+  const query = words.join(' ');
+  $('web-text').textContent = query ? '「' + query + '」で検索します。新しいタブで開きます。' : '食材を選ぶと、その食材で検索できます。';
+  const links = $('web-links');
+  links.innerHTML = '';
+  WEB_SITES.forEach((s) => {
+    const a = el('a', 'btn-sub sheet-link', s.label);
+    a.href = s.url(query || '献立');
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.addEventListener('click', closeWebSheet);
+    links.appendChild(a);
+  });
+  webReturnFocus = document.activeElement;
+  $('web-sheet').hidden = false;
+  links.firstChild.focus();
+}
+function closeWebSheet() {
+  $('web-sheet').hidden = true;
+  if (webReturnFocus && webReturnFocus.focus) webReturnFocus.focus();
+}
+$('web-search').addEventListener('click', openWebSheet);
+$('web-close').addEventListener('click', closeWebSheet);
+$('web-sheet').addEventListener('click', (e) => { if (e.target === $('web-sheet')) closeWebSheet(); });
+$('web-sheet').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWebSheet(); });
+
 /* ---------------------------------------------------------
    ボタンのつなぎこみ
    --------------------------------------------------------- */

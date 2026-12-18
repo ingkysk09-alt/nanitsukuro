@@ -57,10 +57,10 @@
       </label>
     </div>
     <div class="cat-tabs" role="tablist" aria-label="食材のカテゴリ" id="cat-tabs"></div>
-    <div class="section">
+    <div class="section" role="tabpanel" id="ing-panel" aria-label="食材">
+      <p class="muted search-note" id="ing-search-note" hidden></p>
       <div class="chips" id="ing-chips"></div>
       <div id="ing-empty"></div>
-      <p class="todo-note">食材ボタンはステップ2で入ります</p>
     </div>
   </main>
 
@@ -73,7 +73,7 @@
     </div>
     <div class="sum" id="res-sum"></div>
     <div class="seg" role="group" aria-label="種類で絞り込む" id="kind-filter"></div>
-    <div id="results-body"><p class="todo-note">作れる料理の一覧はステップ2で入ります</p></div>
+    <div id="results-body"></div>
   </main>
 
   <!-- ========== 3 レシピ詳細 ========== -->
@@ -172,6 +172,14 @@
 
   <!-- お知らせの帯（読み上げにも伝わる）と確認ダイアログ -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="dialog-bg" id="web-sheet" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="web-title" aria-describedby="web-text">
+      <h2 id="web-title">Webで探す</h2>
+      <p id="web-text"></p>
+      <div class="sheet-links" id="web-links"></div>
+      <button class="btn-sub" type="button" id="web-close">やめる</button>
+    </div>
+  </div>
   <div class="dialog-bg" id="dialog-bg" hidden>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-text">
       <h2 id="dlg-title"></h2>
