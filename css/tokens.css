@@ -1,0 +1,49 @@
+/* なにつくろ 見た目の決まり（デザインFIX 2026-12-18）
+   試作 docs/prototype/index.html の :root から抜き出したもの。
+   色・余白・文字サイズはこのファイルの変数だけを使い、画面のCSSに色や数値を直接書かない。 */
+:root {
+  /* 色：背景と面 */
+  --color-bg: #F2F2F2;      /* グループ型：アプリの地はうすいグレー */
+  --color-surface: #FFFFFF;
+  --color-surface-soft: #EAEAEA;
+  --color-line: #E5E5E5;
+  /* 色：文字 */
+  --color-text: #111111;
+  --color-text-sub: #5F5F5F;
+  --color-border-input: #8C8C8C; /* 入力欄の枠（白に対して3.36:1） */
+  --color-text-on-primary: #FFFFFF;
+  /* 色：アクセント（オレンジ1色だけ。白文字で4.5:1以上） */
+  --color-primary: #CF4A0A;
+  --color-primary-dark: #A93A0C;
+  --color-accent-text: #B33F06;
+  --color-chip-on: #FFEDE3;
+  /* 色：状態 */
+  --color-ok: #2F7A3E;
+  --color-ok-bg: #E6F3E8;
+  --color-error: #B42318;
+  --color-error-bg: #FDECEA;
+  /* 色：料理の種類（イラストの背景） */
+  --color-main: #FFD9C2;
+  --color-side: #DDEFD0;
+  --color-soup: #FFEBB5;
+  --color-other: #F6DDE6;
+  /* シンプル版：グラデーションは使わない（名前だけ残して単色にする） */
+  --gradient-hero: var(--color-bg);
+  --gradient-primary: var(--color-primary);
+  /* 余白の段階 */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  /* 文字サイズの段階 */
+  --font-xs: 13px; --font-sm: 14px; --font-md: 16px; --font-lg: 18px; --font-xl: 22px; --font-2xl: 26px;
+  --line-height: 1.6;
+  --font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif;
+  /* 角丸 */
+  --radius-sm: 6px; --radius-md: 8px; --radius-lg: 8px; --radius-hero: 16px; --radius-full: 999px;
+  /* 影 */
+  /* シンプル版：影は使わない（区切りは線で） */
+  --shadow-card: none;
+  --shadow-primary: none;
+  /* iPhoneの画面上部（インカメラ・ステータスバー）を避ける余白。実機ではOSが値を入れる */
+  --safe-top: env(safe-area-inset-top, 0px);
+  /* 押せる大きさの最小値 */
+  --tap: 44px;
+}
