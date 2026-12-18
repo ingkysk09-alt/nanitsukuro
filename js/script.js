@@ -524,11 +524,16 @@ function renderDetail() {
 // 画面下の「調理」「＋ 献立に入れる」（中身の動きはステップ4・5で入れる）
 function renderDetailDock(r) {
   setDock('');
-  const cook = el('button', 'btn-sub btn-cook');
-  cook.type = 'button';
-  cook.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
-  cook.appendChild(document.createTextNode('調理'));
-  cook.addEventListener('click', () => showToast('調理モードはステップ5で入ります'));
+  const cookBtn = el('button', 'btn-sub btn-cook');
+  cookBtn.type = 'button';
+  cookBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
+  cookBtn.appendChild(document.createTextNode('調理'));
+  cookBtn.addEventListener('click', () => {
+    // 今日の献立から開いた料理なら、献立の料理を上のタブで切り替えられるようにする
+    const ids = getToday().items.map((x) => x.id);
+    if (view.tab === 'today' && ids.includes(r.id)) openCook(ids, ids.indexOf(r.id));
+    else openCook([r.id], 0);
+  });
   // 献立に入っていれば「✓ 献立に入っています」（押すと外す）、なければ「＋ 献立に入れる」
   const inToday = isInToday(r.id);
   const add = el('button', inToday ? 'btn in-today' : 'btn', inToday ? '✓ 献立に入っています' : '＋ 献立に入れる');
@@ -551,7 +556,7 @@ function renderDetailDock(r) {
       ],
     });
   });
-  $('dock-action').appendChild(cook);
+  $('dock-action').appendChild(cookBtn);
   $('dock-action').appendChild(add);
 }
 RENDERERS.detail = renderDetail;
@@ -1046,13 +1051,13 @@ function renderToday() {
   section.appendChild(more);
   body.appendChild(section);
 
-  // 献立の料理をまとめて調理モードで見る（ステップ5で入れる）
-  const cook = el('button', 'btn');
-  cook.type = 'button';
-  cook.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
-  cook.appendChild(document.createTextNode('調理を始める'));
-  cook.addEventListener('click', () => showToast('調理モードはステップ5で入ります'));
-  $('dock-action').appendChild(cook);
+  // 献立の料理をまとめて調理モードで見る（上のタブで料理を切り替えられる）
+  const cookBtn = el('button', 'btn');
+  cookBtn.type = 'button';
+  cookBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
+  cookBtn.appendChild(document.createTextNode('調理を始める'));
+  cookBtn.addEventListener('click', () => openCook(menu.items.map((x) => x.id), 0));
+  $('dock-action').appendChild(cookBtn);
 }
 RENDERERS.today = renderToday;
 
@@ -1097,6 +1102,211 @@ function renderHistory() {
   });
 }
 RENDERERS.history = renderHistory;
+
+/* =========================================================
+   ステップ5：調理モード
+   手順を1つずつ大きく表示。左右のフリック・画面の左右の端のタップ・矢印キーで移動（前へ・次へのボタンは置かない）
+   今日の献立から始めたときは、上のタブで料理を切り替えられる（料理ごとに進んだ手順を覚える）
+   調理中は画面が暗くならないようにする（Wake Lock：対応していないブラウザでは何もしない）
+   ========================================================= */
+const cook = {
+  ids: [],          // 作る料理の id（献立から始めたときは複数）
+  idx: 0,           // いま見ている料理
+  steps: {},        // 料理ごとの今の手順（0から）。アプリを開いている間は覚えておく
+  list: false,      // 一覧表示か
+  done: false,      // 「完成！」を出しているか
+  returnFocus: null,
+  wakeLock: null,
+};
+
+function cookRecipe() {
+  return findRecipe(cook.ids[cook.idx]);
+}
+
+// 調理モードを開く
+function openCook(ids, idx = 0) {
+  cook.ids = ids.filter((id) => findRecipe(id)); // 削除されたレシピは除く
+  if (!cook.ids.length) { showToast('作り方を見られるレシピがありません'); return; }
+  cook.idx = Math.min(idx, cook.ids.length - 1);
+  cook.list = false;
+  cook.done = false;
+  cook.returnFocus = document.activeElement;
+  hideToast();
+  $('cook').hidden = false;
+  // 後ろの画面は、読み上げやキーボードで触れないようにする
+  [...$('app').children].forEach((c) => { if (c.id !== 'cook' && c.id !== 'toast' && c.id !== 'dialog-bg') c.inert = true; });
+  renderCook();
+  $('cook-close').focus();
+  requestWakeLock();
+}
+function closeCook() {
+  $('cook').hidden = true;
+  [...$('app').children].forEach((c) => { c.inert = false; });
+  releaseWakeLock();
+  if (cook.returnFocus && cook.returnFocus.focus) cook.returnFocus.focus();
+}
+
+function renderCook() {
+  const r = cookRecipe();
+  if (!r) { closeCook(); return; }
+  const steps = r.steps || [];
+  const total = steps.length;
+  const step = Math.min(cook.steps[r.id] || 0, Math.max(total - 1, 0));
+
+  // 上：料理の切り替え（1品だけなら料理名）
+  const dishes = $('cook-dishes');
+  dishes.innerHTML = '';
+  if (cook.ids.length > 1) {
+    cook.ids.forEach((id, i) => {
+      const x = findRecipe(id);
+      const b = el('button', 'dish', x.name);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(i === cook.idx));
+      b.addEventListener('click', () => { cook.idx = i; cook.done = false; renderCook(); });
+      dishes.appendChild(b);
+    });
+  } else {
+    dishes.appendChild(el('span', 'cook-title', r.name));
+  }
+
+  // 進み具合
+  $('cook-count').textContent = total ? (cook.done ? '完成' : '手順 ' + (step + 1) + ' / ' + total) : '';
+  $('cook-bar').style.width = total ? ((cook.done ? total : step + 1) / total * 100) + '%' : '0';
+  $('cook-mode').setAttribute('aria-pressed', String(cook.list));
+  $('cook-mode').hidden = !total;
+
+  // 材料（詳細で変えた人数を反映）
+  $('cook-sv').textContent = getServings(r) + '人前';
+  renderIngredientList($('cook-ings'), r);
+
+  // 一覧表示
+  $('cook-stage').hidden = cook.list;
+  $('cook-hint').hidden = cook.list || !total || cook.done;
+  $('cook-list').hidden = !cook.list;
+  if (cook.list) {
+    const list = $('cook-list');
+    list.innerHTML = '';
+    steps.forEach((s, i) => {
+      const b = el('button', '', (i + 1) + '. ' + s);
+      b.type = 'button';
+      if (i === step) b.setAttribute('aria-current', 'step');
+      b.addEventListener('click', () => { cook.steps[r.id] = i; cook.list = false; cook.done = false; renderCook(); });
+      list.appendChild(b);
+    });
+    const current = list.querySelector('[aria-current]');
+    if (current) current.scrollIntoView({ block: 'center' });
+    return;
+  }
+
+  // 1つずつ表示
+  $('cook-done').hidden = !cook.done;
+  $('cook-no').hidden = cook.done;
+  $('cook-text').hidden = cook.done;
+  $('edge-l').hidden = cook.done;
+  $('edge-r').hidden = cook.done;
+  if (!total) {
+    $('cook-no').textContent = '';
+    $('cook-text').textContent = '作り方は入っていません。元のレシピを見てください。';
+    return;
+  }
+  if (cook.done) { renderCookDone(r); return; }
+  $('cook-no').textContent = '手順' + (step + 1);
+  $('cook-text').textContent = steps[step];
+}
+
+// 最後の手順のあと：「完成！」とイラスト。次の料理があれば「次の料理へ」
+function renderCookDone(r) {
+  const ill = ILLUSTRATIONS.find((x) => x.no === r.ill);
+  $('cook-done-img').src = 'img/dishes/' + (ill ? ill.file : '23-sauce.svg');
+  $('cook-done-title').textContent = r.name + ' 完成！';
+  const actions = $('cook-done-actions');
+  actions.innerHTML = '';
+  if (cook.idx < cook.ids.length - 1) {
+    const next = el('button', 'btn', '次の料理へ');
+    next.type = 'button';
+    next.addEventListener('click', () => { cook.idx += 1; cook.done = false; renderCook(); });
+    actions.appendChild(next);
+  }
+  const back = el('button', 'btn-sub', '最後の手順に戻る');
+  back.type = 'button';
+  back.addEventListener('click', () => { cook.done = false; renderCook(); });
+  actions.appendChild(back);
+  const end = el('button', cook.idx < cook.ids.length - 1 ? 'btn-sub' : 'btn', '調理モードを終わる');
+  end.type = 'button';
+  end.addEventListener('click', closeCook);
+  actions.appendChild(end);
+  actions.firstChild.focus();
+}
+
+// 手順を進める（+1）・戻す（-1）
+function moveStep(delta) {
+  const r = cookRecipe();
+  if (!r || cook.list || cook.done) return;
+  const total = (r.steps || []).length;
+  if (!total) return;
+  const next = (cook.steps[r.id] || 0) + delta;
+  if (next < 0) { // 最初の手順より前はない：少し揺らして知らせる
+    const stage = $('cook-stage');
+    stage.classList.remove('shake');
+    void stage.offsetWidth;
+    stage.classList.add('shake');
+    return;
+  }
+  if (next >= total) { cook.done = true; renderCook(); return; }
+  cook.steps[r.id] = next;
+  renderCook();
+}
+
+// 画面の左右の端のタップ
+let swipeHandled = false;
+$('edge-l').addEventListener('click', () => { if (swipeHandled) { swipeHandled = false; return; } moveStep(-1); });
+$('edge-r').addEventListener('click', () => { if (swipeHandled) { swipeHandled = false; return; } moveStep(1); });
+// 左右のフリック（左へ払うと次、右へ払うと前）。縦の動きが大きいときはスクロールとみなす
+let swipeStart = null;
+$('cook-stage').addEventListener('pointerdown', (e) => { swipeStart = { x: e.clientX, y: e.clientY }; swipeHandled = false; });
+$('cook-stage').addEventListener('pointerup', (e) => {
+  if (!swipeStart) return;
+  const dx = e.clientX - swipeStart.x;
+  const dy = e.clientY - swipeStart.y;
+  swipeStart = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+    swipeHandled = true; // 端のボタンの上で払ったときに、タップとして二重に動かないように
+    setTimeout(() => { swipeHandled = false; }, 400);
+    moveStep(dx < 0 ? 1 : -1);
+  }
+});
+$('cook-stage').addEventListener('pointercancel', () => { swipeStart = null; });
+$('cook-close').addEventListener('click', closeCook);
+$('cook-mode').addEventListener('click', () => { cook.list = !cook.list; cook.done = false; renderCook(); });
+// キーボード：← → で移動、Esc で終了
+document.addEventListener('keydown', (e) => {
+  if ($('cook').hidden || !$('dialog-bg').hidden) return;
+  if (e.key === 'ArrowRight') moveStep(1);
+  else if (e.key === 'ArrowLeft') moveStep(-1);
+  else if (e.key === 'Escape') closeCook();
+});
+
+/* ---------------------------------------------------------
+   画面を消さない仕組み（Screen Wake Lock）
+   対応していないブラウザや、電池が少ないときなど断られたときは、何もしない（調理モードはそのまま使える）
+   アプリを裏に回すと自動で外れるので、戻ってきたらもう一度お願いする
+   --------------------------------------------------------- */
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator) || cook.wakeLock) return;
+  try {
+    cook.wakeLock = await navigator.wakeLock.request('screen');
+    cook.wakeLock.addEventListener('release', () => { cook.wakeLock = null; });
+  } catch (e) {
+    cook.wakeLock = null;
+  }
+}
+function releaseWakeLock() {
+  if (cook.wakeLock) cook.wakeLock.release().catch(() => {});
+  cook.wakeLock = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('cook').hidden) requestWakeLock();
+});
 
 // アプリを開いたまま朝4時をまたいだときのために、画面に戻ってきたら日付を確かめる
 document.addEventListener('visibilitychange', () => {

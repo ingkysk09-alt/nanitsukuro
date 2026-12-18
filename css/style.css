@@ -430,6 +430,38 @@ button { cursor: pointer; }
 
 /* ===== 調理モード（全画面。中身はステップ5） ===== */
 .cook { position: absolute; inset: 0; z-index: 15; background: var(--color-bg); display: flex; flex-direction: column; padding-top: var(--safe-top); }
+.cook-top { background: var(--color-surface); border-bottom: 1px solid var(--color-line); padding: var(--space-3) var(--space-4); display: flex; gap: var(--space-2); align-items: center; }
+.cook-top .dishes { display: flex; gap: var(--space-2); overflow-x: auto; flex: 1; scrollbar-width: none; }
+.cook-top .dishes::-webkit-scrollbar { display: none; }
+.cook-title { font-weight: 700; align-self: center; }
+.dish { min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-md); border: 0; background: var(--color-surface-soft); white-space: nowrap; font-size: var(--font-sm); }
+.dish[aria-pressed="true"] { background: var(--gradient-primary); color: var(--color-text-on-primary); font-weight: 700; }
+.cook-prog { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5) 0; font-weight: 700; }
+.prog { flex: 1; height: 6px; border-radius: 4px; background: var(--color-line); overflow: hidden; }
+.prog i { display: block; height: 100%; width: 0; background: var(--color-primary); transition: width .2s; }
+.chip.small { min-height: var(--tap); font-size: var(--font-sm); }
+/* 手順を1つずつ大きく（18px以上）。左右のフリックを受け取るので縦のスクロールだけ許す */
+.cook-stage { flex: 1; position: relative; display: flex; flex-direction: column; justify-content: center; padding: 0 var(--space-6); touch-action: pan-y; user-select: none; -webkit-user-select: none; overflow-y: auto; }
+.cook-stage .no { color: var(--color-accent-text); font-weight: 700; margin: 0 0 var(--space-2); }
+.cook-stage .text { font-size: var(--font-2xl); line-height: 1.6; font-weight: 700; margin: 0; }
+.edge { position: absolute; top: 0; bottom: 0; width: 22%; border: 0; background: transparent; }
+.edge.l { left: 0; }
+.edge.r { right: 0; }
+.cook-list { flex: 1; overflow-y: auto; padding: var(--space-4) var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); }
+.cook-list button { text-align: left; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); font-size: var(--font-title); line-height: 1.5; }
+.cook-list button[aria-current="step"] { border: 2px solid var(--color-primary); font-weight: 700; }
+.cook-bottom { padding: var(--space-3) var(--space-5) calc(var(--space-6) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: var(--space-2); }
+.hint { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--font-sm); color: var(--color-text-sub); }
+details.ing { background: var(--color-surface); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line); max-height: 45vh; overflow-y: auto; }
+details.ing summary { font-weight: 700; min-height: 32px; cursor: pointer; }
+details.ing .muted { margin: var(--space-2) 0 0; }
+/* 最初の手順でさらに戻ろうとしたとき、少し揺らして知らせる */
+.shake { animation: shake .3s; }
+@keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+/* 完成 */
+.done { text-align: center; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); position: relative; z-index: 1; }
+.done-title { font-size: var(--font-2xl); font-weight: 700; margin: 0; }
+.done-actions { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; max-width: 280px; }
 
 /* 動きを減らす設定の人には、動きを出さない */
 @media (prefers-reduced-motion: reduce) {

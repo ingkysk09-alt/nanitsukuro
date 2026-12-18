@@ -195,8 +195,37 @@
     </nav>
   </div>
 
-  <!-- ========== 調理モード（全画面。中身はステップ5） ========== -->
-  <section class="cook" id="cook" aria-label="調理モード" hidden></section>
+  <!-- ========== 調理モード（全画面） ========== -->
+  <section class="cook" id="cook" role="dialog" aria-modal="true" aria-label="調理モード" hidden>
+    <div class="cook-top">
+      <button class="icon-btn" type="button" id="cook-close" aria-label="調理モードを終了"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <!-- 今日の献立から始めたときは、上のタブで料理を切り替えられる -->
+      <div class="dishes" role="group" aria-label="作る料理の切り替え" id="cook-dishes"></div>
+    </div>
+    <div class="cook-prog">
+      <span id="cook-count" aria-live="polite"></span>
+      <div class="prog" aria-hidden="true"><i id="cook-bar"></i></div>
+      <button class="chip small" type="button" id="cook-mode" aria-pressed="false">一覧</button>
+    </div>
+    <!-- 1つずつ：左右のフリック、画面の左右の端のタップ、矢印キーで移動 -->
+    <div class="cook-stage" id="cook-stage">
+      <p class="no" id="cook-no"></p>
+      <p class="text" id="cook-text"></p>
+      <div class="done" id="cook-done" hidden>
+        <img id="cook-done-img" src="" width="120" height="120" alt="">
+        <p class="done-title" id="cook-done-title">完成！</p>
+        <div class="done-actions" id="cook-done-actions"></div>
+      </div>
+      <button class="edge l" type="button" id="edge-l" aria-label="前の手順"></button>
+      <button class="edge r" type="button" id="edge-r" aria-label="次の手順"></button>
+    </div>
+    <!-- 一覧：全手順を並べて今の手順を強調。押すとその手順へ -->
+    <div class="cook-list" id="cook-list" hidden></div>
+    <div class="cook-bottom">
+      <div class="hint" id="cook-hint" aria-hidden="true"><span>‹ 前へ</span><span>左右にスワイプ／画面の端をタップ</span><span>次へ ›</span></div>
+      <details class="ing" id="cook-ing-box"><summary>材料を見る</summary><p class="muted" id="cook-sv"></p><div id="cook-ings"></div></details>
+    </div>
+  </section>
 
   <!-- お知らせの帯（読み上げにも伝わる）と確認ダイアログ -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
