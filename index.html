@@ -92,7 +92,35 @@
       <button type="button" role="menuitem" id="m-edit">編集する</button>
       <button type="button" role="menuitem" class="danger" id="m-del">削除する</button>
     </div>
-    <div class="section"><p class="todo-note">材料と作り方はステップ3で入ります</p></div>
+    <div class="section">
+      <div class="box">
+        <div class="box-head">
+          <h2 class="box-h">材料</h2>
+          <!-- 人数の切り替え（1〜10人前） -->
+          <div class="stepper" role="group" aria-label="人数">
+            <button type="button" id="sv-minus" aria-label="1人減らす">−</button>
+            <output id="sv-out" aria-live="polite">2人前</output>
+            <button type="button" id="sv-plus" aria-label="1人増やす">＋</button>
+          </div>
+        </div>
+        <div id="detail-ings"></div>
+        <p class="muted sv-note" id="sv-note" hidden>調味料は味を見て調整してください</p>
+      </div>
+    </div>
+    <div class="section">
+      <div class="box">
+        <h2 class="box-h box-h-gap">作り方</h2>
+        <ol class="steps" id="detail-steps"></ol>
+        <p class="muted" id="detail-nosteps" hidden>作り方は入っていません。元のレシピを見てください。</p>
+        <p class="muted sv-note" id="steps-sv-note" hidden></p>
+      </div>
+    </div>
+    <div class="section" id="detail-memo-wrap" hidden>
+      <div class="box">
+        <h2 class="box-h box-h-gap">メモ</h2>
+        <p class="memo" id="detail-memo"></p>
+      </div>
+    </div>
   </main>
 
   <!-- ========== 7 今日の献立 ========== -->

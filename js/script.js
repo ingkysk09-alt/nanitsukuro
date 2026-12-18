@@ -377,14 +377,178 @@ function openDetail(id) {
   view.detailId = id;
   go('detail');
 }
-RENDERERS.detail = () => {
+/* ---------------------------------------------------------
+   人数に合わせた分量の計算（ステップ3）
+   材料 { n 名前, a 数字の前（大さじ など）, q 数値の文字（1/2・1と1/2・1〜2）, b 数字の後ろ（g・個（300g） など） }
+   --------------------------------------------------------- */
+// 「1と1/2」「1/2」「1.5」を数にする（読めなければ NaN）
+function parseQuantity(text) {
+  const s = String(text).trim();
+  let m = s.match(/^(\d+)と(\d+)\/(\d+)$/);
+  if (m) return Number(m[1]) + Number(m[2]) / Number(m[3]);
+  m = s.match(/^(\d+)\/(\d+)$/);
+  if (m) return Number(m[1]) / Number(m[2]);
+  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+// 数を読みやすい形にする。小さい数は 1/4・1/3・1/2・2/3・3/4 に、大きい数は整数（50以上は5きざみ）に丸める
+// approx は丸めて値が変わったか（変わったら「くらい」を付ける）
+function formatQuantity(v) {
+  if (Math.abs(v - Math.round(v)) < 1e-9) return { text: String(Math.round(v)), approx: false };
+  if (v >= 10) {
+    const n = v >= 50 ? Math.round(v / 5) * 5 : Math.round(v);
+    return { text: String(n), approx: true };
+  }
+  const whole = Math.floor(v);
+  const frac = v - whole;
+  const options = [[0, ''], [1 / 4, '1/4'], [1 / 3, '1/3'], [1 / 2, '1/2'], [2 / 3, '2/3'], [3 / 4, '3/4'], [1, '']];
+  let best = options[0];
+  options.forEach((o) => { if (Math.abs(frac - o[0]) < Math.abs(frac - best[0])) best = o; });
+  const w = best[0] === 1 ? whole + 1 : whole;
+  const approx = Math.abs(frac - best[0]) > 0.01;
+  if (!w && !best[1]) return { text: '1/4', approx: true }; // 0 にはしない（ごく少量）
+  return { text: best[1] ? (w ? w + 'と' + best[1] : best[1]) : String(w), approx };
+}
+// 材料1つ分の分量の文字（ratio＝表示する人数÷元の人数）
+function scaleAmount(ing, ratio) {
+  if (!ing.q) return ing.a || ''; // 「少々」「適量」などはそのまま
+  if (ratio === 1) return (ing.a || '') + ing.q + (ing.b || '');
+  const parts = String(ing.q).split('〜').map(parseQuantity);
+  if (parts.some((p) => Number.isNaN(p))) return (ing.a || '') + ing.q + (ing.b || ''); // 読めない数は変えない
+  let approx = false;
+  const qText = parts.map((p) => { const f = formatQuantity(p * ratio); approx = approx || f.approx; return f.text; }).join('〜');
+  // 後ろの部分は「単位」と「（ ）の補足」に分ける。補足の中の「300g」「約100g」も計算する
+  const b = ing.b || '';
+  const cut = b.indexOf('（');
+  const unit = cut < 0 ? b : b.slice(0, cut);
+  let note = cut < 0 ? '' : b.slice(cut);
+  note = note.replace(/（(約)?(\d+(?:\.\d+)?)(g|ml|cc)）/, (all, about, num, u) => {
+    const f = formatQuantity(Number(num) * ratio);
+    return '（' + (about || '') + f.text + u + '）';
+  });
+  return (ing.a || '') + qText + unit + (approx ? 'くらい' : '') + note;
+}
+// 人数：詳細で変えた人数をレシピごとに覚える（保存場所：ブラウザの中）
+function getServings(r) {
+  const saved = store.get('servings', {});
+  const n = saved && saved[r.id];
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : (r.sv || 2);
+}
+function setServings(r, n) {
+  const saved = store.get('servings', {}) || {};
+  saved[r.id] = n;
+  store.set('servings', saved);
+}
+// 材料の一覧を描く（調理モードでも使う）
+function renderIngredientList(container, r) {
+  const ratio = getServings(r) / (r.sv || 2);
+  container.innerHTML = '';
+  let group = '';
+  (r.ings || []).forEach((ing) => {
+    if (ing.g && ing.g !== group) container.appendChild(el('p', 'ing-group', ing.g));
+    group = ing.g || '';
+    const row = el('div', 'ing-row');
+    row.appendChild(el('span', 'ing-name', ing.n));
+    row.appendChild(el('span', 'amount', scaleAmount(ing, ratio)));
+    container.appendChild(row);
+  });
+  if (!(r.ings || []).length) container.appendChild(el('p', 'muted', '材料は入っていません'));
+}
+
+/* ---------------------------------------------------------
+   レシピ詳細
+   --------------------------------------------------------- */
+function renderDetail() {
   const r = findRecipe(view.detailId);
-  if (!r) return;
-  $('h-detail').textContent = r.name;
+  if (!r) { goBack(); return; }
+
+  // イラスト・料理名
   const art = $('detail-art');
   art.innerHTML = '';
   art.appendChild(illustrationImg(r, 140));
-};
+  $('h-detail').textContent = r.name;
+
+  // タグ：系統・種類・時間・出どころ（外部のレシピだけ）・買い足し
+  const tags = $('detail-tags');
+  tags.innerHTML = '';
+  const addTag = (text, srText) => {
+    const t = el('span', 'chip tag', text);
+    if (srText) { t.setAttribute('aria-hidden', 'true'); tags.appendChild(el('span', 'sr-only', srText)); }
+    tags.appendChild(t);
+  };
+  if (r.sys && r.sys !== 'なし') addTag(r.sys, SYSTEM_LABELS[r.sys]);
+  if (r.kind) addTag(r.kind);
+  if (r.time) addTag(r.time + '分');
+  if (isExternal(r)) addTag(r.src);
+  if (r.buy && r.buy.length) addTag('買い足し：' + r.buy.join('・'));
+
+  // 外部のレシピは、料理名の下に元のレシピへのリンクを必ず出す
+  const urlBox = $('detail-url');
+  urlBox.innerHTML = '';
+  urlBox.hidden = !r.url;
+  if (r.url) {
+    let host = '';
+    try { host = new URL(r.url).hostname.replace(/^www\./, ''); } catch (e) { host = ''; }
+    const a = el('a', 'link url-link');
+    a.href = r.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-web"/></svg>';
+    a.appendChild(document.createTextNode('元のレシピを見る' + (host ? '（' + host + '）' : '')));
+    a.appendChild(el('span', 'sr-only', '新しいタブで開きます'));
+    urlBox.appendChild(a);
+  }
+
+  // 人数と材料
+  const sv = getServings(r);
+  $('sv-out').textContent = sv + '人前';
+  $('sv-minus').disabled = sv <= 1;
+  $('sv-plus').disabled = sv >= 10;
+  $('sv-note').hidden = sv === (r.sv || 2);
+  renderIngredientList($('detail-ings'), r);
+
+  // 作り方
+  const steps = $('detail-steps');
+  steps.innerHTML = '';
+  (r.steps || []).forEach((s) => steps.appendChild(el('li', '', s)));
+  $('detail-nosteps').hidden = (r.steps || []).length > 0;
+  // 人数を変えたとき：作り方の文の中の分量は元の人数のままなので、そう伝える
+  $('steps-sv-note').hidden = sv === (r.sv || 2) || !(r.steps || []).length;
+  $('steps-sv-note').textContent = '作り方の中の分量は' + (r.sv || 2) + '人前のものです。材料の分量に合わせてください';
+
+  // メモ
+  $('detail-memo-wrap').hidden = !r.memo;
+  $('detail-memo').textContent = r.memo || '';
+
+  renderDetailDock(r);
+}
+// 画面下の「調理」「＋ 献立に入れる」（中身の動きはステップ4・5で入れる）
+function renderDetailDock(r) {
+  setDock('');
+  const cook = el('button', 'btn-sub btn-cook');
+  cook.type = 'button';
+  cook.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
+  cook.appendChild(document.createTextNode('調理'));
+  cook.addEventListener('click', () => showToast('調理モードはステップ5で入ります'));
+  const add = el('button', 'btn', '＋ 献立に入れる');
+  add.type = 'button';
+  add.addEventListener('click', () => showToast('今日の献立はステップ4で入ります'));
+  $('dock-action').appendChild(cook);
+  $('dock-action').appendChild(add);
+}
+RENDERERS.detail = renderDetail;
+// 人数の − ＋（1〜10人前）
+function changeServings(delta) {
+  const r = findRecipe(view.detailId);
+  if (!r) return;
+  const n = Math.min(10, Math.max(1, getServings(r) + delta));
+  setServings(r, n);
+  renderDetail();
+}
+$('sv-minus').addEventListener('click', () => changeServings(-1));
+$('sv-plus').addEventListener('click', () => changeServings(1));
+// 「…」メニューの編集・削除（ステップ6で入れる）
+$('m-edit').addEventListener('click', () => { closeMenu(); showToast('編集はステップ6で入ります'); });
+$('m-del').addEventListener('click', () => { closeMenu(); showToast('削除はステップ6で入ります'); });
 // カードを押したら詳細へ（どの画面のカードでも）
 document.addEventListener('click', (e) => {
   const c = e.target.closest('[data-open]');
