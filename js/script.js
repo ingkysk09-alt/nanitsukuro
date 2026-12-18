@@ -1032,7 +1032,7 @@ function menuCard(item) {
    --------------------------------------------------------- */
 function renderToday() {
   const menu = getToday();
-  $('today-date').textContent = formatDay(menu.date) + (menu.items.length ? '　' + menu.items.length + '品' : '');
+  $('today-date').textContent = formatDay(menu.date).replace(/（.*）/, '') + 'の献立' + (menu.items.length ? '　' + menu.items.length + '品' : '');
   const body = $('today-body');
   body.innerHTML = '';
   updateTodayBadge();
@@ -1194,7 +1194,11 @@ function renderCook() {
   }
 
   // 進み具合
-  $('cook-count').textContent = total ? (cook.done ? '完成' : '手順 ' + (step + 1) + ' / ' + total) : '';
+  // 見た目は「1 / 5」、読み上げでは「手順1 / 5」
+  const count = $('cook-count');
+  count.textContent = '';
+  if (total && cook.done) count.textContent = '完成';
+  else if (total) { count.appendChild(el('span', 'sr-only', '手順')); count.appendChild(document.createTextNode((step + 1) + ' / ' + total)); }
   $('cook-bar').style.width = total ? ((cook.done ? total : step + 1) / total * 100) + '%' : '0';
   $('cook-mode').setAttribute('aria-pressed', String(cook.list));
   $('cook-mode').hidden = !total;

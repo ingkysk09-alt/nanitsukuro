@@ -45,6 +45,7 @@
   --font-chip: 15px;   /* 食材ボタン・右上の文字ボタン */
   --font-bar: 17px;    /* 戻るボタンのある画面の見出し */
   --font-title: 20px;  /* ページの見出し */
+  --font-num: 28px;     /* 作れる料理の件数など、大きく見せる数字 */
   --line-height: 1.6;
   --font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif;
   /* 角丸 */
