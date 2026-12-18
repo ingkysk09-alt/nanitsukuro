@@ -353,11 +353,15 @@ details.more[open] { display: flex; flex-direction: column; gap: var(--space-2);
 ::placeholder { color: var(--color-placeholder); }
 
 /* 食材のカテゴリのタブ */
-.cat-tabs { display: flex; gap: var(--space-1); overflow-x: auto; padding: 0 var(--space-4); margin-bottom: var(--space-2); border-bottom: 1px solid var(--color-line); scrollbar-width: none; }
+.cat-tabs { display: flex; gap: var(--space-8); overflow-x: auto; padding: 0 var(--space-4); margin-bottom: var(--space-2); border-bottom: 1px solid var(--color-line); scrollbar-width: none; }
 .cat-tabs::-webkit-scrollbar { display: none; }
-/* 押せる幅は44px以上。下線は文字の幅（左右の余白の内側）だけに引く */
-.cat { min-height: var(--tap); min-width: var(--tap); padding: 0 var(--space-2); border: 0; background: transparent; color: var(--color-text-sub); white-space: nowrap; font-size: var(--font-sm); }
-.cat[aria-selected="true"] { color: var(--color-text); font-weight: 700; background: linear-gradient(var(--color-primary), var(--color-primary)) bottom / 100% 2px no-repeat content-box; }
+/* 見た目（文字の幅・下線）は試作のまま。押せる範囲だけ ::before で左右に広げて44px以上にする */
+.cat { position: relative; min-height: var(--tap); padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--color-text-sub); white-space: nowrap; font-size: var(--font-sm); }
+.cat[aria-selected="true"] { color: var(--color-text); font-weight: 700; border-bottom-color: var(--color-primary); }
+.cat::before { content: ""; position: absolute; top: 0; bottom: 0; left: min(0px, calc((100% - var(--tap)) / 2)); right: min(0px, calc((100% - var(--tap)) / 2)); border-radius: var(--radius-sm); }
+/* 横にスクロールする並びの中なので、外側の枠は切れる。フォーカスの枠は押せる範囲の内側に描く */
+.cat:focus-visible { outline: none; }
+.cat:focus-visible::before { outline: 3px solid var(--color-primary); outline-offset: -3px; }
 .search-note { margin: 0 0 var(--space-2) var(--space-1); }
 
 /* ===== 作れる料理 ===== */

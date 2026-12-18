@@ -1642,7 +1642,7 @@ function showError(errId, inputId, on) {
   }
 }
 function clearErrors() {
-  [['e-name', 'r-name'], ['e-ill', 'r-ill'], ['e-sys', null], ['e-time', 'r-time'], ['e-ings', null]].forEach(([e, i]) => showError(e, i, false));
+  [['e-url', 'r-url'], ['e-name', 'r-name'], ['e-ill', 'r-ill'], ['e-sys', null], ['e-time', 'r-time'], ['e-ings', null]].forEach(([e, i]) => showError(e, i, false));
 }
 // 時間：空ならOK。入っていれば1以上の整数（全角の数字も受け付ける）
 function readTime() {
