@@ -27,6 +27,12 @@
   --color-side: #DDEFD0;
   --color-soup: #FFEBB5;
   --color-other: #F6DDE6;
+  /* 色：実装で足したもの（試作で直接書いていた値。2026-12-18） */
+  --color-page-pc: #E4E4E4;      /* PCで見たときのアプリの外側 */
+  --color-placeholder: #767676;  /* 入力例の文字（A5：白に対して4.5:1以上） */
+  --color-disabled-bg: #D9CCC4;  /* 押せないボタンの地 */
+  --color-disabled-text: #5E504A;
+  --color-overlay: rgba(43, 29, 22, 0.45); /* 確認ダイアログの後ろを暗くする */
   /* シンプル版：グラデーションは使わない（名前だけ残して単色にする） */
   --gradient-hero: var(--color-bg);
   --gradient-primary: var(--color-primary);
@@ -34,6 +40,11 @@
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
   /* 文字サイズの段階 */
   --font-xs: 13px; --font-sm: 14px; --font-md: 16px; --font-lg: 18px; --font-xl: 22px; --font-2xl: 26px;
+  /* 文字サイズ：実装で足したもの（試作で直接書いていた値。2026-12-18） */
+  --font-tag: 12px;    /* 系統ラベル・出どころタグ・下のタブ（A6：12px以上） */
+  --font-chip: 15px;   /* 食材ボタン・右上の文字ボタン */
+  --font-bar: 17px;    /* 戻るボタンのある画面の見出し */
+  --font-title: 20px;  /* ページの見出し */
   --line-height: 1.6;
   --font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif;
   /* 角丸 */

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>なにつくろ</title>
+<meta name="description" content="家にある食材を選ぶと、作れる料理と作り方が出る献立アプリ">
+<!-- ホーム画面に追加したとき：全画面で開き、アイコンの下の名前は「なにつくろ」 -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="なにつくろ">
+<meta name="theme-color" content="#F2F2F2">
+<!-- ファビコン（お茶碗とお箸のマークだけ）とホーム画面のアイコン -->
+<link rel="icon" href="img/icons/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="img/icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="img/icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<!-- 見た目の決まり（色・余白・文字サイズ）→ 画面の見た目 の順に読み込む -->
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- 線のアイコン（自作。24pxの枠・線2px・角は丸）。ここで1回だけ定義し、<use href="#i-…"> で使い回す -->
+<svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 12.8H18.8A6.8 6.8 0 0 1 5.2 12.8Z"/><path d="M7.2 12.8Q12 7.6 16.8 12.8" stroke-width="1.6"/><path d="M12.4 7.6L19.6 4.4M13.2 9.2L20 6.4" stroke-width="1.6"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.2 11h10.3l2-8H6.2"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-today" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16M5 11a7 7 0 0 0 14 0"/><path d="M9 4c0 2 2 2 2 4M13 4c0 2 2 2 2 4"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M18.99 10.29 L21.41 10.67 L21.41 13.33 L18.99 13.71 L18.16 15.74 L19.59 17.71 L17.71 19.59 L15.74 18.16 L13.71 18.99 L13.33 21.41 L10.67 21.41 L10.29 18.99 L8.26 18.16 L6.29 19.59 L4.41 17.71 L5.84 15.74 L5.01 13.71 L2.59 13.33 L2.59 10.67 L5.01 10.29 L5.84 8.26 L4.41 6.29 L6.29 4.41 L8.26 5.84 L10.29 5.01 L10.67 2.59 L13.33 2.59 L13.71 5.01 L15.74 5.84 L17.71 4.41 L19.59 6.29 L18.16 8.26Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 5l11 7-11 7z"/></symbol>
+  <symbol id="i-web" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v4h4M12 8v4l3 2"/></symbol>
+</svg>
+
+<div class="app" id="app">
+
+  <!-- ========== 1 食材を選ぶ（ホーム） ========== -->
+  <main class="screen on" id="s-home" aria-labelledby="h-home">
+    <header class="appbar">
+      <!-- タイトルロゴ（9-B。文字は図形に変換済みなので外部の書体は読み込まない） -->
+      <img class="logotype" src="img/icons/nanitsukuro-logo.svg" width="62" height="57" alt="なにつくろ">
+    </header>
+    <div class="hero">
+      <h1 id="h-home" class="align-left">食材を選ぶ</h1>
+      <label class="search">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="sr-only">食材を検索</span>
+        <input type="search" id="ing-q" placeholder="食材を検索">
+      </label>
+    </div>
+    <div class="cat-tabs" role="tablist" aria-label="食材のカテゴリ" id="cat-tabs"></div>
+    <div class="section">
+      <div class="chips" id="ing-chips"></div>
+      <div id="ing-empty"></div>
+      <p class="todo-note">食材ボタンはステップ2で入ります</p>
+    </div>
+  </main>
+
+  <!-- ========== 2 作れる料理 ========== -->
+  <main class="screen" id="s-results" aria-labelledby="h-results">
+    <div class="bar">
+      <button class="icon-btn" type="button" data-go="home" aria-label="食材を変える"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <h1 id="h-results">作れる料理</h1>
+      <button class="tbtn" type="button" id="web-search">Webで探す</button>
+    </div>
+    <div class="sum" id="res-sum"></div>
+    <div class="seg" role="group" aria-label="種類で絞り込む" id="kind-filter"></div>
+    <div id="results-body"><p class="todo-note">作れる料理の一覧はステップ2で入ります</p></div>
+  </main>
+
+  <!-- ========== 3 レシピ詳細 ========== -->
+  <main class="screen" id="s-detail" aria-labelledby="h-detail">
+    <div class="detail-top">
+      <div class="detail-nav">
+        <button class="icon-btn" type="button" id="detail-back" aria-label="戻る"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+        <button class="icon-btn" type="button" id="detail-more" aria-label="その他の操作" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-more"/></svg></button>
+      </div>
+      <div class="art" id="detail-art" aria-hidden="true"></div>
+      <h1 id="h-detail">レシピ詳細</h1>
+      <div class="chips" id="detail-tags"></div>
+      <p class="detail-url" id="detail-url"></p>
+    </div>
+    <div class="menu" id="detail-menu" role="menu">
+      <button type="button" role="menuitem" id="m-edit">編集する</button>
+      <button type="button" role="menuitem" class="danger" id="m-del">削除する</button>
+    </div>
+    <div class="section"><p class="todo-note">材料と作り方はステップ3で入ります</p></div>
+  </main>
+
+  <!-- ========== 7 今日の献立 ========== -->
+  <main class="screen" id="s-today" aria-labelledby="h-today">
+    <div class="hero">
+      <div class="bar">
+        <h1 id="h-today">今日の献立</h1>
+        <button class="icon-btn" type="button" data-go="history" aria-label="これまでの献立"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg></button>
+      </div>
+      <p id="today-date"></p>
+    </div>
+    <div id="today-body"><p class="todo-note">今日の献立はステップ4で入ります</p></div>
+  </main>
+
+  <!-- ========== 8 これまでの献立 ========== -->
+  <main class="screen" id="s-history" aria-labelledby="h-history">
+    <div class="bar">
+      <button class="icon-btn" type="button" data-go="today" aria-label="今日の献立に戻る"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button>
+      <h1 id="h-history">これまでの献立</h1>
+    </div>
+    <div id="history-body"><p class="todo-note">これまでの献立はステップ4で入ります</p></div>
+  </main>
+
+  <!-- ========== 5 レシピ帳 ========== -->
+  <main class="screen" id="s-book" aria-labelledby="h-book">
+    <div class="hero">
+      <div class="bar">
+        <h1 id="h-book">レシピ帳</h1>
+        <button class="tbtn" type="button" data-go="register">＋ 登録</button>
+      </div>
+      <label class="search">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="sr-only">料理名や食材で探す</span>
+        <input type="search" id="book-q" placeholder="料理名・食材で検索">
+      </label>
+    </div>
+    <div class="seg" role="group" aria-label="種類で絞り込む" id="book-filter"></div>
+    <div id="book-body"><p class="todo-note">レシピの一覧はステップ1で入ります</p></div>
+  </main>
+
+  <!-- ========== 4 レシピを登録・編集（下のタブなし） ========== -->
+  <main class="screen no-tab" id="s-register" aria-labelledby="h-register">
+    <div class="bar bar-line">
+      <button class="icon-btn" type="button" id="reg-close" aria-label="登録をやめる"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <h1 id="h-register">レシピを登録</h1>
+    </div>
+    <div class="section"><p class="todo-note">登録の入力欄はステップ6で入ります</p></div>
+  </main>
+
+  <!-- ========== 6 設定 ========== -->
+  <main class="screen" id="s-settings" aria-labelledby="h-settings">
+    <div class="hero"><h1 id="h-settings">設定</h1></div>
+    <div class="section"><p class="todo-note">常備調味料・食材の追加はステップ8、バックアップはステップ9で入ります</p></div>
+    <div class="section">
+      <div class="box box-soft">
+        <p class="box-title">iPhoneの方へ</p>
+        <p class="muted">Safariで7日間開かないとデータが消えることがあります。共有ボタンから「ホーム画面に追加」して使うと消えにくくなります。</p>
+      </div>
+    </div>
+    <p class="credit">なにつくろ</p>
+  </main>
+
+  <!-- ========== 画面下：固定ボタン＋タブ ========== -->
+  <div class="dock" id="dock">
+    <p class="dock-note" id="dock-note" hidden></p>
+    <div class="dock-action" id="dock-action"></div>
+    <nav class="tabs" id="tabs" aria-label="メインメニュー">
+      <button class="tab" type="button" data-tab="home"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>探す</button>
+      <button class="tab" type="button" data-tab="today"><svg class="icon" aria-hidden="true"><use href="#i-today"/></svg>今日の献立<span class="badge" id="today-badge" hidden></span></button>
+      <button class="tab" type="button" data-tab="book"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>レシピ帳</button>
+      <button class="tab" type="button" data-tab="settings"><svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>設定</button>
+    </nav>
+  </div>
+
+  <!-- ========== 調理モード（全画面。中身はステップ5） ========== -->
+  <section class="cook" id="cook" aria-label="調理モード" hidden></section>
+
+  <!-- お知らせの帯（読み上げにも伝わる）と確認ダイアログ -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="dialog-bg" id="dialog-bg" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby="dlg-text">
+      <h2 id="dlg-title"></h2>
+      <p id="dlg-text"></p>
+      <div class="row">
+        <button class="btn-sub" type="button" id="dlg-no">やめる</button>
+        <button class="btn" type="button" id="dlg-ok">OK</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/script.js"></script>
+</body>
+</html>
