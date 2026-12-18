@@ -306,6 +306,32 @@ function systemTag(r) {
   return wrap;
 }
 
+// 画面に出す買い足し食材：登録した買い足し＋材料にある「常備でオフ」の調味料。常備でオンの調味料は出さない
+// （例：パン粉は初期オフなので、パン粉を使うレシピに「買い足し：パン粉」。設定でオンにすると消える）
+let stockCache = { raw: null, on: new Set(), off: new Map() };
+function stockState() {
+  const raw = JSON.stringify(store.get('stock', null));
+  if (stockCache.raw !== raw) {
+    const on = new Set();
+    const off = new Map(); // そろえた名前・別名 → 調味料の名前
+    getStockList().forEach((s) => {
+      if (s.on) on.add(s.name);
+      else [s.name].concat(s.words).forEach((w) => off.set(normalizeWord(w), s.name));
+    });
+    stockCache = { raw, on, off };
+  }
+  return stockCache;
+}
+function displayBuy(r) {
+  const { on, off } = stockState();
+  const list = (r.buy || []).filter((b) => !on.has(b));
+  (r.ings || []).forEach((ing) => {
+    const name = off.get(normalizeWord(ing.n)) || off.get(normalizeWord(String(ing.n).replace(/（.*?）|\(.*?\)/g, '')));
+    if (name && !list.includes(name)) list.push(name);
+  });
+  return list;
+}
+
 // 料理のカード（どの一覧も同じ形）。extra は右下に足す要素（「あと1つ」の食材など）
 function recipeCard(r, extra) {
   const card = el('button', 'card');
@@ -325,11 +351,12 @@ function recipeCard(r, extra) {
   if (r.kind) meta.appendChild(el('span', '', r.kind));
   if (r.time) meta.appendChild(el('span', '', r.time + '分'));
   if (isExternal(r)) meta.appendChild(el('span', 'src-tag', r.src));
-  if (r.buy && r.buy.length) {
+  const buyList = displayBuy(r);
+  if (buyList.length) {
     const buy = el('span', 'buy');
     buy.innerHTML = '<svg class="buy-icon" aria-hidden="true"><use href="#i-cart"/></svg>';
     buy.appendChild(el('span', 'sr-only', '買い足し：'));
-    buy.appendChild(document.createTextNode(r.buy.join('・')));
+    buy.appendChild(document.createTextNode(buyList.join('・')));
     meta.appendChild(buy);
   }
   if (extra) meta.appendChild(extra);
@@ -479,7 +506,7 @@ function renderDetail() {
   if (r.kind) addTag(r.kind);
   if (r.time) addTag(r.time + '分');
   if (isExternal(r)) addTag(r.src);
-  if (r.buy && r.buy.length) addTag('買い足し：' + r.buy.join('・'));
+  if (displayBuy(r).length) addTag('買い足し：' + displayBuy(r).join('・'));
 
   // 外部のレシピは、料理名の下に元のレシピへのリンクを必ず出す
   const urlBox = $('detail-url');
@@ -639,11 +666,9 @@ function getAllIngredients() {
   const custom = store.get('customIngredients', []);
   return INGREDIENTS.concat(Array.isArray(custom) ? custom.map((c) => ({ name: c.name, cat: c.cat, words: [] })) : []);
 }
-// 常備調味料でオンのものの名前（設定で変えたものはステップ8で保存する）
+// 常備調味料でオンのものの名前（設定で変えたものを使う）
 function getStockOnNames() {
-  const saved = store.get('stock', null);
-  const list = Array.isArray(saved) ? saved : SEASONINGS;
-  return list.filter((s) => s.on).map((s) => s.name);
+  return getStockList().filter((s) => s.on).map((s) => s.name);
 }
 
 /* ---------------------------------------------------------
@@ -2141,6 +2166,188 @@ function drawSuggestions() {
     box.appendChild(wrap);
   }
 }
+
+/* =========================================================
+   ステップ8：設定（常備している調味料・食材の追加と削除）
+   保存の形（ブラウザの中）：
+     stock             … [{ name, on, custom? }]（初期値は data.js の SEASONINGS。custom は自分で足したもの）
+     customIngredients … [{ name, cat }]（自分で足した食材。食材ボタン・検索・自動入力で使う）
+   ========================================================= */
+// 表記をそろえて「似た名前」を探す（同じ名前・別名が同じ・どちらかがもう一方をふくむ）
+function findSimilarName(name, candidates) {
+  const key = normalizeWord(name);
+  if (!key) return null;
+  return candidates.find((c) => [c.name].concat(c.words || []).some((w) => {
+    const k = normalizeWord(w);
+    return k && (k === key || k.includes(key) || key.includes(k));
+  })) || null;
+}
+
+function renderSettings() {
+  renderStockList();
+  renderCustomList();
+  const cat = $('add-cat');
+  if (!cat.options.length) CATEGORIES.forEach((c) => cat.appendChild(new Option(c, c, c === '野菜', c === '野菜')));
+}
+RENDERERS.settings = renderSettings;
+
+/* ---------------------------------------------------------
+   常備している調味料
+   --------------------------------------------------------- */
+function renderStockList() {
+  const box = $('stock-list');
+  box.innerHTML = '';
+  getStockList().forEach((s, i) => {
+    const row = el('div', 'switch-row');
+    const left = el('span', 'st-left');
+    const label = el('span', '', s.name);
+    label.id = 'st-' + i;
+    left.appendChild(label);
+    if (s.custom) {
+      const del = el('button', 'st-del', '削除');
+      del.type = 'button';
+      del.setAttribute('aria-label', s.name + 'を削除');
+      del.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: '「' + s.name + '」を削除しますか？',
+          text: '常備の調味料の一覧から外れます。',
+          okLabel: '削除する',
+          danger: true,
+        });
+        if (!ok) return;
+        saveStockList(getStockList().filter((x) => x.name !== s.name));
+        renderStockList();
+        $('st-msg').textContent = '「' + s.name + '」を削除しました';
+        $('st-name').focus();
+      });
+      left.appendChild(del);
+    }
+    row.appendChild(left);
+    const sw = el('button', 'switch');
+    sw.type = 'button';
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', String(s.on));
+    sw.setAttribute('aria-labelledby', label.id);
+    sw.addEventListener('click', () => {
+      const list = getStockList();
+      const hit = list.find((x) => x.name === s.name);
+      if (!hit) return;
+      hit.on = !hit.on;
+      saveStockList(list);
+      sw.setAttribute('aria-checked', String(hit.on));
+    });
+    row.appendChild(sw);
+    box.appendChild(row);
+  });
+}
+
+function addSeasoning() {
+  const input = $('st-name');
+  const name = input.value.trim();
+  const msg = $('st-msg');
+  if (!name) {
+    input.setAttribute('aria-invalid', 'true');
+    msg.textContent = '調味料の名前を入力してください';
+    input.focus();
+    return;
+  }
+  const list = getStockList();
+  // 同じ名前・別名（「しょうゆ」→醤油 など）があれば追加しない
+  const key = normalizeWord(name);
+  const same = list.find((s) => [s.name].concat(s.words).some((w) => normalizeWord(w) === key));
+  if (same) {
+    input.setAttribute('aria-invalid', 'true');
+    msg.textContent = same.name === name ? '「' + name + '」はすでに一覧にあります' : '「' + same.name + '」として一覧にあります';
+    input.focus();
+    return;
+  }
+  input.removeAttribute('aria-invalid');
+  list.push({ name, on: true, custom: true, words: [] });
+  saveStockList(list);
+  input.value = '';
+  renderStockList();
+  msg.textContent = '「' + name + '」を追加しました（オンにしています）';
+}
+$('st-add').addEventListener('click', addSeasoning);
+$('st-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addSeasoning(); } });
+$('st-name').addEventListener('input', () => $('st-name').removeAttribute('aria-invalid'));
+
+/* ---------------------------------------------------------
+   食材の追加と削除
+   --------------------------------------------------------- */
+function getCustomIngredients() {
+  const list = store.get('customIngredients', []);
+  return Array.isArray(list) ? list.filter((c) => c && c.name && CATEGORIES.includes(c.cat)) : [];
+}
+function renderCustomList() {
+  const box = $('custom-list');
+  const list = getCustomIngredients();
+  box.innerHTML = '';
+  box.hidden = !list.length;
+  if (!list.length) return;
+  box.appendChild(el('p', 'list-title', '追加した食材'));
+  list.forEach((c) => {
+    const row = el('div', 'switch-row');
+    const left = el('span', 'st-left');
+    left.appendChild(el('span', '', c.name));
+    left.appendChild(el('span', 'st-sub', c.cat));
+    row.appendChild(left);
+    const del = el('button', 'st-del', '削除');
+    del.type = 'button';
+    del.setAttribute('aria-label', c.name + 'を削除');
+    del.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: '「' + c.name + '」を削除しますか？',
+        text: '食材ボタンから外れます。登録したレシピは消えません。',
+        okLabel: '削除する',
+        danger: true,
+      });
+      if (!ok) return;
+      store.set('customIngredients', getCustomIngredients().filter((x) => x.name !== c.name));
+      pick.selected.delete(c.name); // 選んでいたら外す
+      buildWordIndex();
+      renderCustomList();
+      $('add-msg').textContent = '「' + c.name + '」を削除しました';
+      $('add-name').focus();
+    });
+    row.appendChild(del);
+    box.appendChild(row);
+  });
+}
+
+async function addIngredient() {
+  const input = $('add-name');
+  const name = input.value.trim();
+  const cat = $('add-cat').value;
+  const msg = $('add-msg');
+  if (!name) {
+    input.setAttribute('aria-invalid', 'true');
+    msg.textContent = '食材の名前を入力してください';
+    input.focus();
+    return;
+  }
+  input.removeAttribute('aria-invalid');
+  // 表記をそろえて比べ、似た名前の食材があれば確認する（「ぱくちー」のあとの「パクチー」など）
+  const same = findSimilarName(name, getAllIngredients());
+  if (same) {
+    const ok = await confirmDialog({
+      title: '「' + same.name + '」がすでにあります。追加しますか？',
+      text: '似た名前の食材が見つかりました。',
+      okLabel: '追加する',
+    });
+    if (!ok) return;
+  }
+  const list = getCustomIngredients();
+  list.push({ name, cat });
+  store.set('customIngredients', list);
+  buildWordIndex();
+  input.value = '';
+  renderCustomList();
+  msg.textContent = '「' + name + '」を' + cat + 'に追加しました';
+}
+$('add-btn').addEventListener('click', addIngredient);
+$('add-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addIngredient(); } });
+$('add-name').addEventListener('input', () => $('add-name').removeAttribute('aria-invalid'));
 
 /* ---------------------------------------------------------
    ボタンのつなぎこみ

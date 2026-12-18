@@ -242,7 +242,32 @@
   <!-- ========== 6 設定 ========== -->
   <main class="screen" id="s-settings" aria-labelledby="h-settings">
     <div class="hero"><h1 id="h-settings">設定</h1></div>
-    <div class="section"><p class="todo-note">常備調味料・食材の追加はステップ8、バックアップはステップ9で入ります</p></div>
+    <div class="section">
+      <h2 class="section-title">常備している調味料</h2>
+      <p class="muted section-lead">オンのものは、選ばなくても「ある」として探します</p>
+      <div class="box switch-box" id="stock-list"></div>
+      <div class="box add-box">
+        <label for="st-name">調味料を追加</label>
+        <div class="add-row">
+          <input type="text" id="st-name" placeholder="例：オイスターソース" aria-describedby="st-msg" autocomplete="off">
+          <button class="btn-sub" type="button" id="st-add">追加</button>
+        </div>
+        <p class="muted" id="st-msg" role="status"></p>
+      </div>
+    </div>
+    <div class="section">
+      <h2 class="section-title">食材を追加する</h2>
+      <div class="box add-box">
+        <label for="add-name">食材の名前</label>
+        <input type="text" id="add-name" placeholder="例：パクチー" aria-describedby="add-msg" autocomplete="off">
+        <label for="add-cat">カテゴリ</label>
+        <select id="add-cat"></select>
+        <button class="btn-sub" type="button" id="add-btn">追加する</button>
+        <p class="muted" id="add-msg" role="status"></p>
+      </div>
+      <div class="box switch-box" id="custom-list" hidden></div>
+    </div>
+    <div class="section"><p class="todo-note">バックアップはステップ9で入ります</p></div>
     <div class="section">
       <div class="box box-soft">
         <p class="box-title">iPhoneの方へ</p>
