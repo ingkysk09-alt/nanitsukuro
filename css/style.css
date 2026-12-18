@@ -40,8 +40,8 @@ button { cursor: pointer; }
   display: flex;
   flex-direction: column;
   /* iPhone のカメラ・時計の部分は、スクロールしない余白として空けておく（中身が下に入り込まないように）。
-     iPhone では時計の帯の下がうっすらぼかされるので、カメラ部分がある端末だけ16px多めに空ける（PCでは0のまま） */
-  padding-top: calc(var(--safe-top) + min(var(--safe-top), var(--space-4)));
+     iPhone では時計の帯の下がうっすらぼかされるので、カメラ部分がある端末だけ32px多めに空ける（PCでは0のまま） */
+  padding-top: calc(var(--safe-top) + min(var(--safe-top), var(--space-8)));
   box-sizing: border-box;
 }
 @media (min-width: 600px) {
@@ -413,7 +413,7 @@ details.more[open] { display: flex; flex-direction: column; gap: var(--space-2);
 .menu {
   position: absolute;
   right: var(--space-4);
-  top: calc(60px + var(--safe-top) + min(var(--safe-top), var(--space-4)));
+  top: calc(60px + var(--safe-top) + min(var(--safe-top), var(--space-8)));
   background: var(--color-surface);
   border-radius: var(--radius-md);
   border: 1px solid var(--color-line);
@@ -525,7 +525,7 @@ details.more[open] { display: flex; flex-direction: column; gap: var(--space-2);
 .sheet-link { min-height: 48px; font-size: var(--font-md); }
 
 /* ===== 調理モード（全画面。中身はステップ5） ===== */
-.cook { position: absolute; inset: 0; z-index: 15; background: var(--color-bg); display: flex; flex-direction: column; padding-top: calc(var(--safe-top) + min(var(--safe-top), var(--space-4))); }
+.cook { position: absolute; inset: 0; z-index: 15; background: var(--color-bg); display: flex; flex-direction: column; padding-top: calc(var(--safe-top) + min(var(--safe-top), var(--space-8))); }
 .cook-top { background: var(--color-surface); border-bottom: 1px solid var(--color-line); padding: var(--space-3) var(--space-4); display: flex; gap: var(--space-2); align-items: center; }
 .cook-top .dishes { display: flex; gap: var(--space-2); overflow-x: auto; flex: 1; scrollbar-width: none; }
 .cook-top .dishes::-webkit-scrollbar { display: none; }
