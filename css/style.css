@@ -7,7 +7,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 /* 2回タップで拡大する動きを止める（2本指で広げる拡大はそのまま使える） */
-html { touch-action: manipulation; }
+html, body, body * { touch-action: manipulation; } /* 部品ごとにも付けて、iPhone で確実に効かせる */
 body {
   font-family: var(--font-family);
   background: var(--color-page-pc);
