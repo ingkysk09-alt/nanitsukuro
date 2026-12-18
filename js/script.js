@@ -4,6 +4,9 @@
    ========================================================= */
 'use strict';
 
+// 拡大しない：iPhone の Safari は画面の設定だけでは2本指の拡大を止めないので、拡大の操作を受け付けない
+['gesturestart', 'gesturechange'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+
 // id から要素を取り出す近道
 const $ = (id) => document.getElementById(id);
 
