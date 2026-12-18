@@ -66,6 +66,9 @@ const TAB_OF = {
 // 下のタブを出さない画面
 const NO_TAB_SCREENS = ['register'];
 
+// 画面を開いたときに中身を描く関数（画面名 → 関数）。各画面のところで登録する
+const RENDERERS = {};
+
 const view = {
   current: 'home', // いま表示している画面
   tab: 'home',     // いま光っているタブ
@@ -95,6 +98,7 @@ function go(name, options = {}) {
   closeMenu();
   hideToast();
   setDock('');
+  if (RENDERERS[name]) RENDERERS[name]();
 
   // 読み上げソフトに画面が変わったことを伝えるため、見出しへ移動する
   const heading = screen.querySelector('h1');
@@ -211,6 +215,226 @@ $('detail-more').addEventListener('click', () => {
   if (open) $('m-edit').focus();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+
+/* =========================================================
+   ステップ1：レシピのデータとレシピ帳
+   ========================================================= */
+
+/* ---------------------------------------------------------
+   言葉の表記をそろえる（検索・別名の比べ方）
+   全角・半角、カタカナ・ひらがな、大文字・小文字、空白の違いをなくして比べる
+   --------------------------------------------------------- */
+function normalizeWord(text) {
+  return String(text || '')
+    .normalize('NFKC')                                                    // 全角英数→半角、半角カナ→全角
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)) // カタカナ→ひらがな
+    .toLowerCase()
+    .replace(/[\s　]/g, '');                                              // 空白を取る
+}
+
+// 別名の辞書：そろえた言葉 → 食材ボタン・調味料の名前（例：「ぶたこま」→「豚肉」）
+// 設定で食材を足したときは、ステップ8で作り直す
+let wordIndex = new Map();
+function buildWordIndex() {
+  wordIndex = new Map();
+  const add = (word, name) => {
+    const key = normalizeWord(word);
+    if (key && !wordIndex.has(key)) wordIndex.set(key, name);
+  };
+  INGREDIENTS.forEach((ing) => { add(ing.name, ing.name); ing.words.forEach((w) => add(w, ing.name)); });
+  SEASONINGS.forEach((s) => { add(s.name, s.name); s.words.forEach((w) => add(w, s.name)); });
+}
+buildWordIndex();
+// 入力された言葉が、どの食材・調味料のことか（なければ null）
+function resolveWord(text) {
+  return wordIndex.get(normalizeWord(text)) || null;
+}
+
+/* ---------------------------------------------------------
+   レシピの一覧
+   同梱レシピ（recipes.js）＋自分のレシピ（ブラウザに保存。ステップ6で登録できるようになる）
+   同梱レシピを編集・削除したときは、元の同梱レシピを「隠す」一覧に入れる
+   --------------------------------------------------------- */
+function getMyRecipes() {
+  const list = store.get('myRecipes', []);
+  return Array.isArray(list) ? list : []; // 壊れていても画面は止めない
+}
+function getHiddenIds() {
+  const list = store.get('hiddenBundled', []);
+  return Array.isArray(list) ? list : [];
+}
+function getAllRecipes() {
+  const hidden = new Set(getHiddenIds());
+  return BUNDLED_RECIPES.filter((r) => !hidden.has(r.id)).concat(getMyRecipes());
+}
+function findRecipe(id) {
+  return getAllRecipes().find((r) => r.id === id) || null;
+}
+
+// 出どころのタグは、外から取り込んだレシピ（YouTube・Instagram・Web）だけに付ける
+const EXTERNAL_SOURCES = ['YouTube', 'Instagram', 'Web'];
+const isExternal = (r) => EXTERNAL_SOURCES.includes(r.src);
+
+// 料理のイラストを img で返す（料理名は文字で出ているので alt は空にして読み上げでは飛ばす）
+function illustrationImg(r, size) {
+  const ill = ILLUSTRATIONS.find((x) => x.no === r.ill);
+  const img = document.createElement('img');
+  img.src = 'img/dishes/' + (ill ? ill.file : '23-sauce.svg');
+  img.width = size;
+  img.height = size;
+  img.alt = '';
+  img.decoding = 'async';
+  return img;
+}
+
+// 小さな要素を作る近道（文字は textContent で入れる）
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// 系統のラベル（「和」と表示し、読み上げでは「和食」と読む）
+function systemTag(r) {
+  if (!r.sys || r.sys === 'なし') return null;
+  const tag = el('span', 'sys-tag', r.sys);
+  tag.setAttribute('aria-hidden', 'true');
+  const wrap = document.createDocumentFragment();
+  wrap.appendChild(tag);
+  wrap.appendChild(el('span', 'sr-only', SYSTEM_LABELS[r.sys] || r.sys));
+  return wrap;
+}
+
+// 料理のカード（どの一覧も同じ形）。extra は右下に足す要素（「あと1つ」の食材など）
+function recipeCard(r, extra) {
+  const card = el('button', 'card');
+  card.type = 'button';
+  card.dataset.open = r.id;
+
+  const ill = el('span', 'ill');
+  ill.setAttribute('aria-hidden', 'true');
+  ill.appendChild(illustrationImg(r, 44));
+  card.appendChild(ill);
+
+  const body = el('span', 'body');
+  body.appendChild(el('span', 'name', r.name));
+  const meta = el('span', 'meta');
+  const sys = systemTag(r);
+  if (sys) meta.appendChild(sys);
+  if (r.kind) meta.appendChild(el('span', '', r.kind));
+  if (r.time) meta.appendChild(el('span', '', r.time + '分'));
+  if (isExternal(r)) meta.appendChild(el('span', 'src-tag', r.src));
+  if (r.buy && r.buy.length) {
+    const buy = el('span', 'buy');
+    buy.innerHTML = '<svg class="buy-icon" aria-hidden="true"><use href="#i-cart"/></svg>';
+    buy.appendChild(el('span', 'sr-only', '買い足し：'));
+    buy.appendChild(document.createTextNode(r.buy.join('・')));
+    meta.appendChild(buy);
+  }
+  if (extra) meta.appendChild(extra);
+  body.appendChild(meta);
+  card.appendChild(body);
+  return card;
+}
+
+// 0件・空のときの表示（イラスト・題・説明・ボタン）
+function emptyState({ image, title, text, buttons = [] }) {
+  const box = el('div', 'empty');
+  const img = document.createElement('img');
+  img.src = 'img/empty/' + image;
+  img.width = 140;
+  img.height = 120;
+  img.alt = '';
+  box.appendChild(img);
+  box.appendChild(el('p', 'title', title));
+  if (text) box.appendChild(el('p', 'muted', text));
+  buttons.forEach((b) => {
+    const btn = el('button', b.primary ? 'btn' : 'btn-sub', b.label);
+    btn.type = 'button';
+    btn.addEventListener('click', b.onClick);
+    box.appendChild(btn);
+  });
+  return box;
+}
+
+// 横並びの切り替え（すべて・主菜・副菜…）を描く
+function renderSegment(container, options, current, onPick) {
+  container.innerHTML = '';
+  options.forEach((label) => {
+    const b = el('button', '', label);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(label === current));
+    b.addEventListener('click', () => onPick(label));
+    container.appendChild(b);
+  });
+}
+
+// レシピ詳細を開く（中身はステップ3で作る）
+function openDetail(id) {
+  const r = findRecipe(id);
+  if (!r) { showToast('このレシピは見つかりませんでした'); return; }
+  view.detailId = id;
+  go('detail');
+}
+RENDERERS.detail = () => {
+  const r = findRecipe(view.detailId);
+  if (!r) return;
+  $('h-detail').textContent = r.name;
+  const art = $('detail-art');
+  art.innerHTML = '';
+  art.appendChild(illustrationImg(r, 140));
+};
+// カードを押したら詳細へ（どの画面のカードでも）
+document.addEventListener('click', (e) => {
+  const c = e.target.closest('[data-open]');
+  if (c) openDetail(c.dataset.open);
+});
+
+/* ---------------------------------------------------------
+   レシピ帳：検索（料理名・主な食材・別名）と種類の絞り込み
+   --------------------------------------------------------- */
+let bookFilter = 'すべて';
+function matchesQuery(r, query) {
+  if (!query) return true;
+  const q = normalizeWord(query);
+  if (normalizeWord(r.name).includes(q)) return true;
+  // 「豚こま」→「豚肉」のように、別名を食材ボタンの名前に直してから比べる
+  const canonical = resolveWord(query);
+  return (r.main || []).some((m) => m === canonical || normalizeWord(m).includes(q));
+}
+function renderBook() {
+  renderSegment($('book-filter'), ['すべて'].concat(KINDS), bookFilter, (k) => { bookFilter = k; renderBook(); });
+
+  const query = $('book-q').value.trim();
+  const all = getAllRecipes();
+  const list = all.filter((r) => (bookFilter === 'すべて' || r.kind === bookFilter) && matchesQuery(r, query));
+  const body = $('book-body');
+  body.innerHTML = '';
+
+  const toRegister = { label: 'レシピを登録する', onClick: () => go('register') };
+  if (!all.length) {
+    body.appendChild(emptyState({ image: 'empty-memo.svg', title: 'まだありません', text: 'SNSやWebで見つけたレシピを登録してみましょう', buttons: [toRegister] }));
+    return;
+  }
+  if (!list.length) {
+    body.appendChild(query
+      ? emptyState({ image: 'empty-memo.svg', title: '「' + query + '」は見つかりません', text: 'レシピを登録するか、Webで探してみましょう', buttons: [toRegister] })
+      : emptyState({ image: 'empty-memo.svg', title: '「' + bookFilter + '」のレシピはまだありません', buttons: [toRegister] }));
+    return;
+  }
+
+  const section = el('div', 'section');
+  const count = el('p', 'muted count', list.length + '件');
+  count.setAttribute('role', 'status'); // 件数の変化を読み上げに伝える
+  section.appendChild(count);
+  const ul = el('div', 'list');
+  list.forEach((r) => ul.appendChild(recipeCard(r)));
+  section.appendChild(ul);
+  body.appendChild(section);
+}
+RENDERERS.book = renderBook;
+$('book-q').addEventListener('input', renderBook);
 
 /* ---------------------------------------------------------
    ボタンのつなぎこみ
