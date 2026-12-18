@@ -315,9 +315,9 @@ details.more[open] { display: flex; flex-direction: column; gap: var(--space-2);
 .st-del { min-height: var(--tap); min-width: var(--tap); border: 0; background: none; color: var(--color-text-sub); font-size: var(--font-sm); text-decoration: underline; text-underline-offset: 3px; padding: 0 var(--space-1); }
 .add-box { margin-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); }
 .add-box label { font-size: var(--font-sm); font-weight: 600; }
-.add-box input, .add-box select { min-height: var(--tap); border: 1px solid var(--color-border-input); border-radius: var(--radius-sm); background-color: var(--color-surface); padding: var(--space-2) var(--space-3); font-size: var(--font-md); width: 100%; }
+.add-box input[type="text"], .add-box select { min-height: var(--tap); border: 1px solid var(--color-border-input); border-radius: var(--radius-sm); background-color: var(--color-surface); padding: var(--space-2) var(--space-3); font-size: var(--font-md); width: 100%; }
 .add-box select { padding-right: 44px; } /* 矢印の分をあける */
-.add-box input:focus, .add-box select:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+.add-box input[type="text"]:focus, .add-box select:focus { outline: none; border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
 .add-box ::placeholder { color: var(--color-placeholder); }
 .add-box [aria-invalid="true"] { border-color: var(--color-error); box-shadow: 0 0 0 1px var(--color-error); }
 .add-box .muted:empty { display: none; }
@@ -325,6 +325,13 @@ details.more[open] { display: flex; flex-direction: column; gap: var(--space-2);
 .add-row input { flex: 1; min-width: 0; }
 .add-row .btn-sub { flex: none; }
 .list-title { margin: 0; padding: var(--space-2) 0; font-size: var(--font-sm); font-weight: 700; border-bottom: 1px solid var(--color-line); }
+/* バックアップ */
+.bk-last { margin: 0; font-size: var(--font-sm); }
+.bk-warn { margin: 0; font-size: var(--font-sm); font-weight: 700; color: var(--color-accent-text); }
+.bk-mode { border: 0; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; }
+.bk-mode legend { font-size: var(--font-sm); font-weight: 600; padding: 0; margin-bottom: var(--space-1); }
+.add-box .radio { display: flex; align-items: center; gap: var(--space-2); min-height: var(--tap); font-size: var(--font-md); font-weight: 400; }
+.radio input { width: 20px; height: 20px; margin: 0; accent-color: var(--color-primary); flex: none; }
 /* オン・オフのスイッチ（オンは緑。色だけでなくつまみの位置でも分かる） */
 .switch { width: 52px; height: 32px; border-radius: 16px; border: 0; background: var(--color-border-input); position: relative; flex: none; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: var(--color-surface); transition: left .15s; }

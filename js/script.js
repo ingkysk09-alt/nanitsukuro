@@ -1704,7 +1704,7 @@ async function saveRecipe() {
     showToast('保存しました。レシピはこの端末の中だけにあります。消えたときに備えて、書き出しておきましょう（未バックアップ' + unbacked + '件）', {
       actions: [
         { label: 'あとで', onClick: () => {} },
-        { label: '書き出す', solid: true, onClick: () => showToast('書き出しはステップ9で入ります') },
+        { label: '書き出す', solid: true, onClick: exportBackup },
       ],
     });
   } else {
@@ -2186,6 +2186,7 @@ function findSimilarName(name, candidates) {
 function renderSettings() {
   renderStockList();
   renderCustomList();
+  renderBackupStatus();
   const cat = $('add-cat');
   if (!cat.options.length) CATEGORIES.forEach((c) => cat.appendChild(new Option(c, c, c === '野菜', c === '野菜')));
 }
@@ -2348,6 +2349,212 @@ async function addIngredient() {
 $('add-btn').addEventListener('click', addIngredient);
 $('add-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addIngredient(); } });
 $('add-name').addEventListener('input', () => $('add-name').removeAttribute('aria-invalid'));
+
+/* =========================================================
+   ステップ9：バックアップ（書き出し・読み込み）
+   ファイルの形（JSON）：
+     { app: 'nanitsukuro', version: 1, exportedAt: '2026-12-18T…', data: {
+         myRecipes, hiddenBundled, servings, customIngredients, stock, today, history } }
+   書きかけ（draft）は入れない。
+   保存場所：書き出したファイルは、端末の「ダウンロード」（iPhoneは「ファイル」アプリ）に入る。
+   ブラウザのデータを消してもファイルは残るので、読み込めば元に戻せる。
+   ========================================================= */
+const BACKUP_KEYS = ['myRecipes', 'hiddenBundled', 'servings', 'customIngredients', 'stock', 'today', 'history'];
+const BACKUP_REMIND_DAYS = 30; // これ以上書き出していなければ知らせる
+
+const pad2 = (n) => String(n).padStart(2, '0');
+function dateText(d) {
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+
+/* ---------------------------------------------------------
+   書き出す
+   --------------------------------------------------------- */
+function exportBackup() {
+  const data = {};
+  BACKUP_KEYS.forEach((k) => {
+    const v = store.get(k, null);
+    if (v !== null) data[k] = v;
+  });
+  const now = new Date();
+  const file = { app: 'nanitsukuro', version: 1, exportedAt: now.toISOString(), data };
+  try {
+    const blob = new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nanitsukuro-backup-' + dateText(now) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) {
+    showToast('書き出せませんでした。もう一度お試しください', { ms: 8000 });
+    return;
+  }
+  store.set('lastBackup', now.toISOString());
+  store.set('unbacked', 0);
+  showToast('バックアップを書き出しました');
+  if (view.current === 'settings') {
+    renderBackupStatus();
+    $('bk-msg').textContent = 'ファイル名：' + 'nanitsukuro-backup-' + dateText(now) + '.json（ダウンロードに保存されます）';
+  }
+}
+$('bk-out').addEventListener('click', exportBackup);
+
+// 最後に書き出した日と、書き出しをすすめる知らせ
+function renderBackupStatus() {
+  const last = store.get('lastBackup', null);
+  const d = last ? new Date(last) : null;
+  const valid = d && !Number.isNaN(d.getTime());
+  $('bk-last').textContent = '最後に書き出した日：' + (valid ? (d.getMonth() + 1) + '月' + d.getDate() + '日' : 'まだ書き出していません');
+  const unbacked = Number(store.get('unbacked', 0)) || 0;
+  const days = valid ? Math.floor((Date.now() - d.getTime()) / 86400000) : null;
+  let warn = '';
+  if (unbacked > 0) warn = '書き出していないレシピが' + unbacked + '件あります';
+  else if (valid && days >= BACKUP_REMIND_DAYS) warn = '前に書き出してから' + days + '日たちました';
+  else if (!valid && getMyRecipes().length) warn = '自分のレシピがあります。一度書き出しておきましょう';
+  $('bk-warn').textContent = warn;
+  $('bk-warn').hidden = !warn;
+}
+
+/* ---------------------------------------------------------
+   読み込む
+   --------------------------------------------------------- */
+$('bk-in').addEventListener('click', () => {
+  $('bk-file').value = ''; // 同じファイルをもう一度選んでも読み込めるように
+  $('bk-file').click();
+});
+$('bk-file').addEventListener('change', () => {
+  const f = $('bk-file').files && $('bk-file').files[0];
+  if (f) readBackupFile(f);
+});
+
+const NOT_BACKUP = 'このファイルはなにつくろのバックアップではありません。「書き出す」で作ったファイル（nanitsukuro-backup-….json）を選んでください';
+function backupError(message) {
+  $('bk-msg').textContent = message;
+  showToast(message, { ms: 8000 });
+}
+
+function readBackupFile(f) {
+  $('bk-msg').textContent = ''; // 前の案内を消す
+  if (f.size > 5 * 1024 * 1024) { backupError('ファイルが大きすぎます（5MBまで）。' + NOT_BACKUP); return; }
+  const reader = new FileReader();
+  reader.onerror = () => backupError('ファイルを読めませんでした。もう一度お試しください');
+  reader.onload = () => {
+    let file;
+    try {
+      file = JSON.parse(String(reader.result));
+    } catch (e) {
+      backupError(NOT_BACKUP);
+      return;
+    }
+    const data = checkBackup(file);
+    if (!data) { backupError(NOT_BACKUP); return; }
+    const mode = document.querySelector('input[name="bk-mode"]:checked').value;
+    applyBackup(data, mode);
+  };
+  reader.readAsText(f);
+}
+
+// ファイルの中身を確かめ、使える形に整える（形が違うものは捨てる。だめなら null）
+function checkBackup(file) {
+  if (!file || typeof file !== 'object' || file.app !== 'nanitsukuro' || !file.data || typeof file.data !== 'object') return null;
+  const d = file.data;
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const isRecipe = (r) => r && typeof r === 'object' && typeof r.id === 'string' && typeof r.name === 'string' && r.name.trim();
+  const recipes = arr(d.myRecipes).filter(isRecipe).map((r) => Object.assign({}, r, {
+    main: arr(r.main).filter((x) => typeof x === 'string'),
+    buy: arr(r.buy).filter((x) => typeof x === 'string'),
+    ings: arr(r.ings).filter((x) => x && typeof x.n === 'string'),
+    steps: arr(r.steps).filter((x) => typeof x === 'string'),
+    kind: KINDS.includes(r.kind) ? r.kind : 'その他',
+    sys: SYSTEMS.includes(r.sys) ? r.sys : 'なし',
+    ill: ILLUSTRATIONS.some((x) => x.no === Number(r.ill)) ? Number(r.ill) : 23,
+    sv: Number.isInteger(Number(r.sv)) && Number(r.sv) >= 1 && Number(r.sv) <= 10 ? Number(r.sv) : 2,
+  }));
+  const servings = {};
+  if (d.servings && typeof d.servings === 'object' && !Array.isArray(d.servings)) {
+    Object.entries(d.servings).forEach(([k, v]) => { if (Number.isInteger(v) && v >= 1 && v <= 10) servings[k] = v; });
+  }
+  return {
+    myRecipes: recipes,
+    hiddenBundled: arr(d.hiddenBundled).filter((x) => typeof x === 'string'),
+    servings,
+    customIngredients: arr(d.customIngredients).filter((c) => c && typeof c.name === 'string' && c.name.trim() && CATEGORIES.includes(c.cat)),
+    stock: Array.isArray(d.stock) ? d.stock.filter((s) => s && typeof s.name === 'string' && s.name.trim()).map((s) => (s.custom ? { name: s.name, on: !!s.on, custom: true } : { name: s.name, on: !!s.on })) : null,
+    today: readMenu(d.today),
+    history: arr(d.history).map(readMenu).filter(Boolean),
+  };
+}
+
+async function applyBackup(data, mode) {
+  const days = data.history.length;
+  if (mode === 'replace') {
+    // 置き換え：件数つきで確認する
+    const nowRecipes = getMyRecipes().length;
+    const nowDays = getHistory().length;
+    const ok = await confirmDialog({
+      title: '今のデータを置き換えますか？',
+      text: '今のレシピ' + nowRecipes + '件・献立' + nowDays + '日分が、ファイルの内容（レシピ' + data.myRecipes.length + '件・献立' + days + '日分）に置き換わります。元に戻せません。',
+      okLabel: '置き換える',
+      danger: true,
+    });
+    if (!ok) { $('bk-msg').textContent = '読み込みをやめました'; return; }
+    store.set('myRecipes', data.myRecipes);
+    store.set('hiddenBundled', data.hiddenBundled);
+    store.set('servings', data.servings);
+    store.set('customIngredients', data.customIngredients);
+    if (data.stock) store.set('stock', data.stock); else store.remove('stock');
+    store.set('history', data.history);
+    if (data.today) store.set('today', data.today); else store.remove('today');
+  } else {
+    // 追加：同じ id のレシピはファイルの内容にする。ほかは今のデータに足す
+    const mine = getMyRecipes();
+    data.myRecipes.forEach((r) => {
+      const i = mine.findIndex((x) => x.id === r.id);
+      if (i >= 0) mine[i] = r; else mine.push(r);
+    });
+    store.set('myRecipes', mine);
+    store.set('hiddenBundled', [...new Set(getHiddenIds().concat(data.hiddenBundled))]);
+    store.set('servings', Object.assign({}, data.servings, store.get('servings', {}) || {}));
+    const custom = getCustomIngredients();
+    data.customIngredients.forEach((c) => { if (!custom.some((x) => normalizeWord(x.name) === normalizeWord(c.name))) custom.push(c); });
+    store.set('customIngredients', custom);
+    if (data.stock) {
+      const list = getStockList();
+      data.stock.forEach((s) => { if (!list.some((x) => x.name === s.name)) list.push(Object.assign({ words: [] }, s)); });
+      saveStockList(list);
+    }
+    // 献立：同じ日は料理を足す（同じ料理は1つ）
+    const history = getHistory();
+    const mergeDay = (list, day) => {
+      const hit = list.find((h) => h.date === day.date);
+      if (!hit) { list.push(day); return; }
+      day.items.forEach((it) => { if (!hit.items.some((x) => x.id === it.id)) hit.items.push(it); });
+    };
+    data.history.forEach((d) => mergeDay(history, d));
+    if (data.today) {
+      if (data.today.date === appToday()) {
+        const menu = getToday();
+        data.today.items.forEach((it) => { if (!menu.items.some((x) => x.id === it.id)) menu.items.push(it); });
+        saveToday(menu);
+      } else if (data.today.items.length) {
+        mergeDay(history, data.today);
+      }
+    }
+    history.sort((a, b) => (a.date < b.date ? 1 : -1));
+    store.set('history', history);
+  }
+  getToday(); // 日付が古ければ履歴へ移す
+  buildWordIndex();
+  updateTodayBadge();
+  pick.selected.forEach((n) => { if (!getAllIngredients().some((x) => x.name === n)) pick.selected.delete(n); });
+  const done = 'レシピ' + data.myRecipes.length + '件・献立' + days + '日分を' + (mode === 'replace' ? '読み込みました（置き換え）' : '読み込みました（追加）');
+  renderSettings();
+  $('bk-msg').textContent = done;
+  showToast(done);
+}
 
 /* ---------------------------------------------------------
    ボタンのつなぎこみ

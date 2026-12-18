@@ -267,7 +267,23 @@
       </div>
       <div class="box switch-box" id="custom-list" hidden></div>
     </div>
-    <div class="section"><p class="todo-note">バックアップはステップ9で入ります</p></div>
+    <div class="section">
+      <h2 class="section-title">バックアップ</h2>
+      <div class="box add-box">
+        <p class="muted">レシピと献立は、この端末のブラウザの中だけに保存されます。機種変更やブラウザのデータ削除に備えて、ときどき書き出してください。</p>
+        <p class="bk-last" id="bk-last"></p>
+        <p class="bk-warn" id="bk-warn" hidden></p>
+        <button class="btn-sub" type="button" id="bk-out">書き出す</button>
+        <fieldset class="bk-mode">
+          <legend>読み込み方</legend>
+          <label class="radio"><input type="radio" name="bk-mode" value="add" checked>今のデータに追加する</label>
+          <label class="radio"><input type="radio" name="bk-mode" value="replace">今のデータを置き換える</label>
+        </fieldset>
+        <button class="btn-sub" type="button" id="bk-in">読み込む</button>
+        <input type="file" id="bk-file" accept=".json,application/json" hidden>
+        <p class="muted" id="bk-msg" role="status"></p>
+      </div>
+    </div>
     <div class="section">
       <div class="box box-soft">
         <p class="box-title">iPhoneの方へ</p>
