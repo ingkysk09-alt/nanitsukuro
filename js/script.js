@@ -233,7 +233,7 @@ function normalizeWord(text) {
 }
 
 // 別名の辞書：そろえた言葉 → 食材ボタン・調味料の名前（例：「ぶたこま」→「豚肉」）
-// 設定で食材を足したときは、ステップ8で作り直す
+// 食材を足したときは buildWordIndex() で作り直す
 let wordIndex = new Map();
 function buildWordIndex() {
   wordIndex = new Map();
@@ -241,7 +241,7 @@ function buildWordIndex() {
     const key = normalizeWord(word);
     if (key && !wordIndex.has(key)) wordIndex.set(key, name);
   };
-  INGREDIENTS.forEach((ing) => { add(ing.name, ing.name); ing.words.forEach((w) => add(w, ing.name)); });
+  getAllIngredients().forEach((ing) => { add(ing.name, ing.name); (ing.words || []).forEach((w) => add(w, ing.name)); });
   SEASONINGS.forEach((s) => { add(s.name, s.name); s.words.forEach((w) => add(w, s.name)); });
 }
 buildWordIndex();
@@ -1333,6 +1333,10 @@ const reg = {
   pickCat: '肉',     // 「＋ 食材を選ぶ」で見ているカテゴリ
   initial: '',       // 開いたときの内容（×で閉じるときに、変えたかどうかを比べる）
   ready: false,      // openRegister で準備済みか
+  auto: new Set(),   // 自動で入れた項目（name・kind・ill・sys・ings）。「自動」の印を出す
+  unknown: [],       // 食材ボタンにない材料（提案）
+  season: [],        // 常備にない・オフの調味料（提案）
+  undo: null,        // 自動で入れる前の内容（戻す用）
 };
 
 /* ---------------------------------------------------------
@@ -1454,6 +1458,11 @@ function prepareRegister(r) {
   $('reg-close').setAttribute('aria-label', r ? '編集をやめる' : '登録をやめる');
   clearErrors();
   $('r-msg').textContent = '';
+  reg.auto = new Set();
+  reg.unknown = [];
+  reg.season = [];
+  reg.undo = null;
+  $('r-undo').hidden = true;
   $('r-ings-panel').hidden = true;
   $('r-ings-open').setAttribute('aria-expanded', 'false');
   writeForm(r ? formFromRecipe(r) : emptyForm());
@@ -1480,8 +1489,11 @@ function prepareRegister(r) {
 
 function drawRegister() {
   // 種類・系統の切り替え
-  renderSegment($('r-kind'), KINDS, reg.kind, (k) => { reg.kind = k; drawRegister(); saveDraft(); });
-  renderSegment($('r-sys'), SYSTEMS, reg.sys, (s) => { reg.sys = s; showError('e-sys', null, false); drawRegister(); saveDraft(); });
+  renderSegment($('r-kind'), KINDS, reg.kind, (k) => { reg.kind = k; reg.auto.delete('kind'); drawRegister(); saveDraft(); });
+  renderSegment($('r-sys'), SYSTEMS, reg.sys, (s) => { reg.sys = s; reg.auto.delete('sys'); showError('e-sys', null, false); drawRegister(); saveDraft(); });
+  // 自動で入れた項目に「自動」の印（自分で選び直すと消える）
+  document.querySelectorAll('#reg-form [data-auto]').forEach((tag) => { tag.hidden = !reg.auto.has(tag.dataset.auto); });
+  drawSuggestions();
   // 系統は「和」と出し、読み上げでは「和食」と読む
   $('r-sys').querySelectorAll('button').forEach((b) => { if (SYSTEM_LABELS[b.textContent]) b.setAttribute('aria-label', SYSTEM_LABELS[b.textContent]); });
 
@@ -1539,6 +1551,7 @@ RENDERERS.register = () => {
 
 function toggleRegIng(name) {
   reg.ings = reg.ings.includes(name) ? reg.ings.filter((x) => x !== name) : reg.ings.concat(name);
+  reg.auto.delete('ings');
   if (reg.ings.length) showError('e-ings', null, false);
   drawRegister();
   saveDraft();
@@ -1585,9 +1598,9 @@ function validateRecipe() {
   return true;
 }
 // 入力し直したら、その欄のエラーを消す
-$('r-name').addEventListener('input', () => { if ($('r-name').value.trim()) showError('e-name', 'r-name', false); });
+$('r-name').addEventListener('input', () => { if ($('r-name').value.trim()) showError('e-name', 'r-name', false); if (reg.auto.delete('name')) drawRegister(); });
 $('r-time').addEventListener('input', () => { if (readTime().ok) showError('e-time', 'r-time', false); });
-$('r-ill').addEventListener('change', () => { if ($('r-ill').value) showError('e-ill', 'r-ill', false); drawRegister(); });
+$('r-ill').addEventListener('change', () => { if ($('r-ill').value) showError('e-ill', 'r-ill', false); reg.auto.delete('ill'); drawRegister(); });
 
 /* ---------------------------------------------------------
    保存する
@@ -1696,8 +1709,6 @@ $('reg-close').addEventListener('click', async () => {
 // 入力のたびに書きかけを残す
 $('reg-form').addEventListener('input', saveDraft);
 $('reg-form').addEventListener('submit', (e) => e.preventDefault()); // Enterで画面が読み込み直されないように
-// 自動で入れる（ステップ7で作る）
-$('r-split').addEventListener('click', () => showToast('自動で入れる機能はステップ7で入ります'));
 // 「＋ 食材を選ぶ」を開く・閉じる
 $('r-ings-open').addEventListener('click', () => {
   const panel = $('r-ings-panel');
@@ -1745,6 +1756,391 @@ $('m-del').addEventListener('click', async () => {
   goBack();
   showToast('削除しました');
 });
+
+/* =========================================================
+   ステップ7：登録の自動入力
+   「説明文やレシピの文章を丸ごと貼り付け」→「下の欄に自動で入れる」で、
+   料理名・材料・作り方・人数・時間・メモ・主な食材を入れ、種類・イラスト・系統は料理名から推測する。
+   自動で入れた項目には「自動」の印（自分で選び直すと消える）。「自動で入れる前に戻す」で戻せる。
+   材料にあって食材ボタンにない食材、常備にない（オフの）調味料は、追加・買い足しを提案する。
+   ========================================================= */
+
+/* ---------------------------------------------------------
+   材料・作り方を整える（手で貼ったときも、欄から離れたら同じように整える）
+   --------------------------------------------------------- */
+// 材料を「1行に1つ」に：読点・カンマで区切る（（ ）の中は区切らない）。行頭の記号を取り、「……」などの点線はスペースに
+function tidyMaterials(text) {
+  const out = [];
+  String(text || '').split('\n').forEach((line) => {
+    // 1行を読点・カンマで区切る（（ ）の中は区切らない）
+    const parts = [];
+    let buf = '';
+    let depth = 0;
+    for (const ch of line) {
+      if ('（(【['.includes(ch)) depth += 1;
+      if ('）)】]'.includes(ch)) depth = Math.max(0, depth - 1);
+      if (depth === 0 && '、，,／'.includes(ch)) { parts.push(buf); buf = ''; } else buf += ch;
+    }
+    parts.push(buf);
+    const items = parts
+      .map((l) => l.replace(/^[\s・●○■□◆◇★☆\-–—*＊]+/, '').replace(/[…‥]+|\.{3,}|・{2,}/g, ' ').replace(/[ 　]+/g, ' ').trim())
+      .filter(Boolean);
+    // 「塩、こしょう 各少々」：最後の「各◯◯」を、分量のない前の材料にも付ける
+    const each = items.length > 1 ? items[items.length - 1].match(/^(.*?)\s*各\s*(.+)$/) : null;
+    if (each) {
+      items[items.length - 1] = each[1] + ' ' + each[2];
+      for (let i = 0; i < items.length - 1; i += 1) if (!RX_QTY.test(items[i])) items[i] += ' ' + each[2];
+    }
+    items.forEach((l) => out.push(l));
+  });
+  return out.join('\n');
+}
+// 作り方を「1行に1手順」に
+// ・①や「1.」「2)」などの番号が2つ以上あるとき：番号の位置で区切り、番号のない途中の改行は前の手順につなげる
+// ・番号がないとき：もとの改行のまま
+// 「②に①を加える」のように文中で前の手順を指す番号（あとに「の・を・に…」が続くもの）は区切らず、①は「1」に直す
+const STEP_MARK = /(?:^|(?<=[\n\s。．！!]))\s*(?:[①-⑳]|\d{1,2}[.．)）](?!\d))(?![のをにとがへでやも、，,])\s*/g;
+function tidySteps(text) {
+  const t = String(text || '');
+  const marks = t.match(STEP_MARK) || [];
+  if (marks.length >= 2) {
+    return t.split(STEP_MARK)
+      .map((l) => l.replace(/\s*\n\s*/g, '').replace(/^[\s・●■\-*]+/, '').trim())
+      .filter(Boolean)
+      .map((l) => l.replace(/[①-⑳]/g, (c) => String(c.charCodeAt(0) - 0x2460 + 1)))
+      .join('\n');
+  }
+  return t.split('\n')
+    .map((l) => l.replace(/^[\s・●■\-*]+/, '').replace(/^(?:[①-⑳]|\d{1,2}[.．)）](?!\d))\s*/, '').trim())
+    .filter(Boolean).join('\n');
+}
+$('r-mat').addEventListener('blur', () => { $('r-mat').value = tidyMaterials($('r-mat').value); saveDraft(); });
+$('r-steps').addEventListener('blur', () => { $('r-steps').value = tidySteps($('r-steps').value); saveDraft(); });
+
+/* ---------------------------------------------------------
+   料理名から、イラスト・種類・系統を推測する
+   上にあるものから当てはめる（「煮卵」を煮物に、「玉ねぎステーキ」を卵料理にしないよう、細かい言葉を先に）
+   --------------------------------------------------------- */
+const GUESS = [
+  ['煮卵', 10, '副菜', '和'], ['味玉', 10, '副菜', '和'], ['ステーキ', 1, '主菜', '洋'], ['焼きそば', 22, 'ご飯・麺', '中'],
+  ['焼きうどん', 21, 'ご飯・麺', '和'], ['焼き飯', 19, 'ご飯・麺', '中'],
+  ['味噌汁', 14, '汁物', '和'], ['豚汁', 14, '汁物', '和'], ['中華スープ', 15, '汁物', '中'], ['スープ', 16, '汁物', '洋'],
+  ['丼', 17, 'ご飯・麺', '和'], ['カレー', 18, 'ご飯・麺', '洋'], ['チャーハン', 19, 'ご飯・麺', '中'], ['オムライス', 19, 'ご飯・麺', '洋'],
+  ['パスタ', 20, 'ご飯・麺', '洋'], ['うどん', 21, 'ご飯・麺', '和'], ['ラーメン', 22, 'ご飯・麺', '中'],
+  ['鍋', 8, '主菜', '和'], ['煮込み', 7, '主菜', '洋'], ['シチュー', 7, '主菜', '洋'], ['煮', 6, '主菜', '和'],
+  ['唐揚げ', 9, '主菜', '和'], ['フライ', 9, '主菜', '洋'], ['天ぷら', 9, '副菜', '和'], ['カツ', 9, '主菜', '和'],
+  ['餃子', 3, '主菜', '中'], ['チヂミ', 3, '主菜', '韓'], ['お好み焼き', 3, '主菜', '和'],
+  ['グラタン', 11, '主菜', '洋'], ['サラダ', 12, '副菜', '洋'], ['マリネ', 12, '副菜', '洋'],
+  ['ナムル', 13, '副菜', '韓'], ['和え', 13, '副菜', '和'], ['おひたし', 13, '副菜', '和'], ['漬け', 13, '副菜', '和'],
+  ['卵焼き', 10, '副菜', '和'], ['オムレツ', 10, '副菜', '洋'], ['ニラ玉', 10, '副菜', '中'], ['かに玉', 10, '主菜', '中'], ['玉子', 10, '副菜', '和'],
+  ['麻婆', 4, '主菜', '中'], ['回鍋肉', 4, '主菜', '中'], ['キムチ', 4, '主菜', '韓'], ['炒め', 4, '主菜', '和'],
+  ['ムニエル', 2, '主菜', '洋'], ['塩焼き', 2, '主菜', '和'], ['ハンバーグ', 1, '主菜', '洋'], ['焼き', 1, '主菜', '和'],
+  ['ソース', 23, 'その他', 'なし'], ['たれ', 23, 'その他', 'なし'],
+];
+
+/* ---------------------------------------------------------
+   材料の文章から「主な食材」を見つける
+   食材ボタンの名前と別名（data.js の words）を、長い言葉から先に探す。見つけた部分は消して二重取りを防ぐ
+   （「トマト缶」を「トマト」と、「玉ねぎ」の「ねぎ」を「長ねぎ」と拾わない）
+   --------------------------------------------------------- */
+function findIngredients(text) {
+  const list = [];
+  getAllIngredients().forEach((ing) => {
+    list.push([normalizeWord(ing.name), ing.name]);
+    (ing.words || []).forEach((w) => list.push([normalizeWord(w), ing.name]));
+  });
+  list.sort((a, b) => b[0].length - a[0].length);
+  let rest = normalizeWord(text);
+  const found = [];
+  list.forEach(([w, name]) => {
+    if (w && rest.includes(w)) {
+      if (!found.includes(name)) found.push(name);
+      rest = rest.split(w).join('／');
+    }
+  });
+  return found;
+}
+
+// 調味料など「主な食材」にしない言葉（名前がこの言葉で終わるもの。「油揚げ」「塩鮭」は食材のまま）
+const NOT_MAIN = ['しお', 'さとう', '糖', '調味料', 'の素', 'たれ', 'だれ', 'ドレッシング', 'つゆ', 'ペースト', '塩', 'こしょう', '胡椒', 'コショウ', '醤油', 'しょうゆ', '酒', 'みりん', '砂糖', '酢', '油', 'オイル', 'ごま', '片栗粉', '小麦粉', '薄力粉', 'パン粉', '水', 'お湯', '湯', 'だし', '出汁', '顆粒', '鶏ガラ', 'コンソメ', 'バター', 'マヨネーズ', 'ケチャップ', 'ソース', '味噌', 'みそ', 'にんにく', 'ニンニク', '生姜', 'しょうが', 'ショウガ', 'チューブ', '豆板醤', 'コチュジャン', 'オイスター', 'ポン酢', 'めんつゆ', '白だし', 'はちみつ', '蜂蜜', 'レモン汁', '鷹の爪', '唐辛子', 'ラー油', 'ごま油', '粉チーズ', 'ローリエ', 'ブラックペッパー', '七味', '一味', 'わさび', 'からし', '柚子胡椒', '焼肉のたれ', 'ナンプラー', '甜麺醤', 'テンメンジャン', 'カレー粉', 'ワイン', 'バルサミコ', 'ウスターソース', 'XO醤', '酒粕', 'ガラムマサラ', 'クミン', 'パプリカパウダー', 'ナツメグ', '山椒', 'ゆずこしょう', '中華だし', 'スープの素', 'ルー', '片栗', 'お好み', '飾り', 'トッピング'];
+const isSeasoningName = (n) => NOT_MAIN.some((w) => normalizeWord(n).endsWith(normalizeWord(w)));
+// 提案に出さないもの（水・お湯・飾りなど）
+const NOT_SUGGEST = ['水', 'お湯', '湯', '飾り', 'トッピング', 'お好み'];
+
+/* ---------------------------------------------------------
+   常備の調味料（設定の画面はステップ8。ここでは提案から「常備に追加・オンにする」ために使う）
+   保存の形：stock … [{ name, on, custom? }]（custom は自分で足したもの）。保存がなければ data.js の初期値
+   --------------------------------------------------------- */
+function getStockList() {
+  const saved = store.get('stock', null);
+  const list = Array.isArray(saved) ? saved : SEASONINGS.map((s) => ({ name: s.name, on: s.on }));
+  // 別名（words）は data.js から足す（保存には入れない）
+  return list.filter((s) => s && s.name).map((s) => {
+    const base = SEASONINGS.find((x) => x.name === s.name);
+    return { name: s.name, on: !!s.on, custom: !!s.custom, words: base ? base.words : [] };
+  });
+}
+function saveStockList(list) {
+  store.set('stock', list.map((s) => (s.custom ? { name: s.name, on: s.on, custom: true } : { name: s.name, on: s.on })));
+}
+// 常備の調味料にあるか：名前・別名が同じか、2文字以上の名前・別名で終わるもの（きび砂糖→砂糖）
+function findInStock(n) {
+  const key = normalizeWord(n);
+  return getStockList().find((st) => [st.name].concat(st.words).some((w) => {
+    const k = normalizeWord(w);
+    return k === key || (k.length >= 2 && key.endsWith(k));
+  })) || null;
+}
+
+/* ---------------------------------------------------------
+   貼り付けた文章を1行ずつ見分けるためのルール
+   --------------------------------------------------------- */
+const RX_MAT_HEAD = /^[\s【［\[〈＜<《「『(（▼▽■□◆◇●○★☆◎◉・\-–—=＝~〜]*(材料|ざいりょう|用意するもの|Ingredients?)/i;
+const RX_STEP_HEAD = /^[\s【［\[〈＜<《「『(（▼▽■□◆◇●○★☆◎◉・\-–—=＝~〜]*(作り方|つくりかた|手順|調理方法|レシピ|How\s*to)/i;
+// 分量らしい言葉（材料の行を見分ける）
+const RX_QTY = /(\d+(\.\d+)?\s*(g|ｇ|kg|ml|mL|cc|㏄|個|本|枚|切れ|尾|片|かけ|丁|袋|パック|房|株|束|玉|合|杯|カップ|缶|cm)|大さじ|小さじ|少々|適量|適宜|ひとつまみ|お好みで|各|\d+\/\d+|[½¼⅓])/;
+// 手順の頭の番号
+const RX_STEP_NO = /^(\s*)([①-⑳]|\d{1,2}[.．)）](?!\d)|STEP\s*\d+|ステップ\s*\d+)/i;
+// 読まない行（ハッシュタグ、URL、SNSの決まり文句）
+const RX_SKIP = /^[#＃]|https?:\/\/|保存して|フォロー|いいね|コメント|プロフィール|ハイライト|DM|@\w/;
+// 見出しかどうか：記号・かっこ・「（2人分）」などを取り除いたあと、見出しの言葉だけが残る行
+const headWord = (l) => l.replace(/[\s【】［］\[\]〈〉＜＞<>《》「」『』()（）▼▽■□◆◇●○★☆◎◉・\-–—=＝~〜:：]/g, '').replace(/\d+[~〜-]?\d*人(分|前)|\d+分/g, '');
+const isHeadLine = (l) => /^(材料|ざいりょう|用意するもの|Ingredients?|作り方|つくりかた|手順|調理方法|レシピ|Howto)$/i.test(headWord(l));
+const isMaterialLine = (l) => l.length <= 32 && RX_QTY.test(l) && !/[。！!]$/.test(l) && !RX_STEP_NO.test(l) && !/を|(る|た|す|て|ます|ください)$/.test(l);
+// 材料の1行から「食材名」だけを取り出す（分量の前まで）
+const materialName = (l) => l.split(/[\s　…:：]|(?=\d)|(?=大さじ|小さじ|少々|適量|適宜|各|ひとつまみ|お好みで|1\/|½)/)[0].replace(/[（(].*$/, '').trim();
+
+/* ---------------------------------------------------------
+   「下の欄に自動で入れる」
+   --------------------------------------------------------- */
+$('r-split').addEventListener('click', async () => {
+  if (!$('r-all').value.trim()) {
+    $('r-msg').textContent = '説明文を貼り付けてから押してください';
+    $('r-all').focus();
+    return;
+  }
+  // すでに入力があるときは、置き換える前に確認する
+  if ($('r-name').value.trim() || $('r-mat').value.trim() || $('r-steps').value.trim()) {
+    const ok = await confirmDialog({
+      title: '入力済みの内容を置き換えますか？',
+      text: '料理名・材料・作り方などが、貼り付けた文章の内容に置き換わります。あとで「自動で入れる前に戻す」で戻せます。',
+      okLabel: '置き換える',
+    });
+    if (!ok) return;
+  }
+  autoFill();
+});
+
+function autoFill() {
+  const text = $('r-all').value.trim();
+  // 元に戻すための控えを取ってから、自動で入る欄を空にする
+  reg.undo = readForm();
+  ['r-name', 'r-time', 'r-mat', 'r-steps', 'r-memo', 'r-ill'].forEach((id) => { $(id).value = ''; });
+  reg.sys = '';
+  reg.ings = [];
+  reg.auto = new Set();
+  const filled = [];
+  const guessed = [];
+  const notes = [];
+  const lines = text.split('\n').map((l) => l.trim()).filter((l) => l && !RX_SKIP.test(l));
+
+  // 1. 1行ずつ「見出し／材料／作り方／そのほか」に振り分ける
+  //    見出しがあれば見出しに従い、なければ「分量がある短い行＝材料」「番号つきの行とその続き＝作り方」
+  const mat = [];
+  const steps = [];
+  const other = [];
+  let zone = '';
+  lines.forEach((l) => {
+    if (isHeadLine(l) && RX_MAT_HEAD.test(l)) { zone = 'mat'; return; }
+    if (isHeadLine(l) && RX_STEP_HEAD.test(l)) { zone = 'step'; return; }
+    if (zone === 'step' || RX_STEP_NO.test(l)) { zone = 'step'; steps.push(l); return; }
+    if (zone === 'mat' || isMaterialLine(l)) {
+      // 材料のあとに来た文の形の行（「水を加える」など）は作り方
+      if (zone === 'mat' && !isMaterialLine(l) && /を|(る|た|す|て|ます|ください)[。！!]?$/.test(l)) { zone = 'step'; steps.push(l); return; }
+      if (zone === 'mat' && !isMaterialLine(l) && l.length > 32) { other.push(l); return; }
+      mat.push(l);
+      zone = 'mat';
+      return;
+    }
+    other.push(l);
+  });
+  const matText = tidyMaterials(mat.join('\n'));
+  if (mat.length) { $('r-mat').value = matText; filled.push('材料'); } else notes.push('材料が見つからなかったので入力してください');
+
+  // 2. 料理名：材料・作り方より前にある「料理名らしい行」（短い・文の形でない・分量や番号を含まない）
+  const cand = other.find((l) => l.length >= 2 && l.length <= 24 && !/[。！!？?、]/.test(l) && !/材料|作り方/.test(l) && !RX_QTY.test(l) && !RX_STEP_NO.test(l) && lines.indexOf(l) < lines.length / 2)
+    || (text.match(/([^\n。！!「」]{2,20})の(作り方|レシピ)/) || [])[1];
+  if (cand) {
+    $('r-name').value = cand.replace(/[【】「」『』#＃✨🍳🥢★☆♪]/g, '').replace(/の(作り方|レシピ).*$|レシピ$/, '').trim();
+    filled.push('料理名');
+    reg.auto.add('name');
+  } else {
+    notes.push('料理名が見つからなかったので入力してください');
+  }
+  const name = $('r-name').value;
+
+  // 作り方：番号や見出しがなければ、材料以外の文（料理名にした行はのぞく）を入れる
+  if (steps.length) {
+    $('r-steps').value = tidySteps(steps.join('\n'));
+    filled.push('作り方');
+  } else if (other.length) {
+    $('r-steps').value = tidySteps(other.filter((l) => !name || !l.includes(name)).join('\n'));
+    filled.push('作り方（材料以外の文）');
+    notes.push('作り方の目印がないため、材料以外の文を「作り方」に入れました');
+  }
+  // 料理名にした行と、材料・作り方以外の文はメモへ
+  const memoLines = steps.length ? other.filter((l) => !name || !l.includes(name)) : [];
+  if (memoLines.length) { $('r-memo').value = memoLines.join('\n'); filled.push('メモ（そのほかの文）'); }
+
+  // 3. 人数（「2人分」「2人前」）と時間（「調理時間15分」など）。手順の中の「5分煮る」は拾わない
+  const info = lines.filter((l) => !steps.includes(l)).join('\n');
+  const sv = info.match(/(\d+)\s*人(分|前)(?!\s*(あたり|当たり))/);
+  if (sv && Number(sv[1]) >= 1 && Number(sv[1]) <= 10) { $('r-sv').value = sv[1]; filled.push('人数'); }
+  const tm = info.match(/(?:調理時間|所要時間|作業時間|時間|目安)\s*[:：]?\s*約?\s*(\d+)\s*分/);
+  if (tm) { $('r-time').value = tm[1]; filled.push('時間'); }
+
+  // 4. 主な食材：材料の行（調味料の行はのぞく）から、食材ボタンの名前と別名を探す
+  const matLines = matText ? matText.split('\n') : [];
+  const source = mat.length ? matLines.filter((l) => !isSeasoningName(materialName(l))).join('\n') : text;
+  reg.ings = findIngredients(source);
+  if (reg.ings.length) { filled.push('主な食材'); reg.auto.add('ings'); } else notes.push('主な食材が見つからなかったので選んでください');
+
+  // 5. 提案：ボタンにない食材（調味料はのぞく）、常備にない・オフの調味料
+  const names = [...new Set(matLines.map(materialName))]
+    .filter((n) => n && !/^[A-ZＡ-Ｚa-z★☆●○◎※]/.test(n) && !NOT_SUGGEST.some((w) => n === w || n.startsWith(w)));
+  reg.season = [];
+  names.filter((n) => n.length <= 14 && isSeasoningName(n)).forEach((n) => {
+    const hit = findInStock(n);
+    if (!hit) reg.season.push({ name: n, state: 'none' });
+    else if (!hit.on && !reg.season.some((x) => x.name === hit.name)) reg.season.push({ name: hit.name, state: 'off' });
+  });
+  reg.unknown = names.filter((n) => n.length <= 12 && !isSeasoningName(n) && !findIngredients(n).length && !findInStock(n));
+
+  // 6. イラスト・種類・系統：料理名の言葉から推測（あとで確認してもらう）
+  const g = GUESS.find((x) => name.includes(x[0]));
+  if (g) {
+    $('r-ill').value = String(g[1]);
+    reg.kind = g[2];
+    reg.sys = g[3];
+    guessed.push('種類', 'イラスト', '系統');
+    ['kind', 'ill', 'sys'].forEach((k) => reg.auto.add(k));
+  }
+
+  clearErrors();
+  drawRegister();
+  $('r-undo').hidden = false;
+  $('r-msg').textContent = '入れた項目：' + (filled.join('・') || 'なし')
+    + (guessed.length ? '。推測した項目（' + guessed.join('・') + '）は合っているか確認してください' : '')
+    + (notes.length ? '。' + notes.join('。') : '');
+  saveDraft();
+}
+
+// 「自動で入れる前に戻す」
+$('r-undo').addEventListener('click', () => {
+  if (!reg.undo) return;
+  const all = $('r-all').value; // 貼り付けた文章はそのまま残す
+  writeForm(reg.undo);
+  $('r-all').value = all;
+  reg.undo = null;
+  reg.auto = new Set();
+  reg.unknown = [];
+  reg.season = [];
+  $('r-undo').hidden = true;
+  clearErrors();
+  drawRegister();
+  $('r-msg').textContent = '自動で入れる前の内容に戻しました';
+  saveDraft();
+});
+
+/* ---------------------------------------------------------
+   提案の表示（drawRegister から呼ぶ）
+   --------------------------------------------------------- */
+function addToBuy(n) {
+  const v = $('r-buy').value.trim();
+  const list = v ? v.split(/[、,，\s　]+/) : [];
+  if (!list.includes(n)) $('r-buy').value = list.concat(n).join('、');
+}
+function drawSuggestions() {
+  const box = $('r-suggest');
+  box.innerHTML = '';
+  const row = (label, note) => {
+    const r = el('div', 'u-row');
+    const name = el('span', 'u-name', label);
+    if (note) name.appendChild(el('span', 'u-note', note));
+    r.appendChild(name);
+    return r;
+  };
+  const button = (cls, text, ariaLabel, onClick) => {
+    const b = el('button', cls, text);
+    b.type = 'button';
+    b.setAttribute('aria-label', ariaLabel);
+    b.addEventListener('click', onClick);
+    return b;
+  };
+
+  // 食材ボタンにない材料：カテゴリを選んで食材に追加／買い足しにする
+  if (reg.unknown.length) {
+    const wrap = el('div', 'suggest');
+    wrap.appendChild(el('p', '', '食材ボタンにない材料があります'));
+    reg.unknown.forEach((n) => {
+      const r = row(n);
+      const sel = document.createElement('select');
+      sel.setAttribute('aria-label', n + 'のカテゴリ');
+      CATEGORIES.forEach((c) => sel.appendChild(new Option(c, c, c === '野菜', c === '野菜')));
+      r.appendChild(sel);
+      r.appendChild(button('btn-sub', '追加', n + 'を食材に追加', () => {
+        const custom = store.get('customIngredients', []);
+        const list = Array.isArray(custom) ? custom : [];
+        if (!list.some((c) => normalizeWord(c.name) === normalizeWord(n))) list.push({ name: n, cat: sel.value });
+        store.set('customIngredients', list);
+        buildWordIndex();
+        reg.unknown = reg.unknown.filter((x) => x !== n);
+        if (!reg.ings.includes(n)) reg.ings.push(n);
+        showError('e-ings', null, false);
+        drawRegister();
+        $('r-msg').textContent = '「' + n + '」を' + sel.value + 'の食材に追加して、主な食材に選びました';
+        saveDraft();
+      }));
+      r.appendChild(button('link', '買い足しにする', n + 'を買い足しにする', () => {
+        addToBuy(n);
+        reg.unknown = reg.unknown.filter((x) => x !== n);
+        drawRegister();
+        $('r-msg').textContent = '「' + n + '」を買い足し食材に入れました';
+        saveDraft();
+      }));
+      wrap.appendChild(r);
+    });
+    box.appendChild(wrap);
+  }
+
+  // 常備にない調味料：常備に追加（オン）／買い足し。常備でオフ：オンにする／買い足し
+  if (reg.season.length) {
+    const wrap = el('div', 'suggest');
+    wrap.appendChild(el('p', '', '常備の調味料にないものがあります'));
+    reg.season.forEach((x) => {
+      const off = x.state === 'off';
+      const r = row(x.name, off ? '（常備でオフ）' : '');
+      r.appendChild(button('btn-sub', off ? 'オンにする' : '常備に追加', x.name + (off ? 'を常備でオンにする' : 'を常備に追加'), () => {
+        const list = getStockList();
+        const hit = list.find((s) => s.name === x.name);
+        if (hit) hit.on = true; else list.push({ name: x.name, on: true, custom: true, words: [] });
+        saveStockList(list);
+        reg.season = reg.season.filter((s) => s !== x);
+        drawRegister();
+        $('r-msg').textContent = '「' + x.name + '」を常備の調味料に' + (hit ? 'オンにしました' : '追加しました（オン）');
+      }));
+      r.appendChild(button('link', '買い足しにする', x.name + 'を買い足しにする', () => {
+        addToBuy(x.name);
+        reg.season = reg.season.filter((s) => s !== x);
+        drawRegister();
+        $('r-msg').textContent = '「' + x.name + '」を買い足し食材に入れました';
+        saveDraft();
+      }));
+      wrap.appendChild(r);
+    });
+    box.appendChild(wrap);
+  }
+}
 
 /* ---------------------------------------------------------
    ボタンのつなぎこみ

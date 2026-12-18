@@ -278,6 +278,21 @@ button { cursor: pointer; }
 details.more summary { font-weight: 700; min-height: var(--tap); display: flex; align-items: center; cursor: pointer; }
 details.more[open] { display: flex; flex-direction: column; gap: var(--space-2); }
 
+/* 自動で入れた項目の印（確かめてほしい所）。自分で選び直すと消える */
+.auto-tag { display: inline-block; font-size: var(--font-tag); font-weight: 600; line-height: 1; color: var(--color-accent-text); background: var(--color-chip-on); border-radius: 4px; padding: 3px 6px; margin-left: 6px; vertical-align: 1px; }
+.auto-tag[hidden] { display: none; }
+#r-undo { align-self: flex-start; }
+#r-msg .link { margin-left: var(--space-1); }
+/* ボタンにない食材・常備にない調味料の提案 */
+.suggest { margin-top: var(--space-2); padding: var(--space-3); background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: var(--space-2); }
+.suggest > p { margin: 0; font-size: var(--font-sm); font-weight: 700; }
+.suggest .u-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.suggest .u-row + .u-row { border-top: 1px solid var(--color-line); padding-top: var(--space-2); }
+.suggest .u-name { font-weight: 700; flex-basis: 100%; }
+.suggest .u-note { font-weight: 400; font-size: var(--font-sm); color: var(--color-text-sub); }
+.form .suggest select { width: 6.5em; flex: none; }
+.suggest .btn-sub { min-height: var(--tap); padding: 0 var(--space-4); }
+
 /* 0件・空のときの表示 */
 .empty { text-align: center; padding: var(--space-8) var(--space-6); display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
 .empty p { margin: 0; }

@@ -176,25 +176,26 @@
         <textarea id="r-all" rows="3" aria-label="説明文" placeholder="説明文やレシピの文章を丸ごと貼り付け"></textarea>
         <button type="button" class="btn-sub" id="r-split">下の欄に自動で入れる</button>
         <p class="muted" id="r-msg" role="status"></p>
+        <button type="button" class="link" id="r-undo" hidden>自動で入れる前に戻す</button>
       </div>
 
       <div class="group">
         <p class="group-title">基本</p>
-        <label for="r-name">料理名（必須）</label>
+        <label for="r-name">料理名（必須）<span class="auto-tag" data-auto="name" hidden>自動</span></label>
         <input type="text" id="r-name" aria-describedby="e-name" autocomplete="off">
         <p class="err" id="e-name"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>料理名を入力してください</p>
 
-        <p class="field-label" id="l-kind">種類</p>
+        <p class="field-label" id="l-kind">種類<span class="auto-tag" data-auto="kind" hidden>自動</span></p>
         <div class="seg seg-form" role="group" aria-labelledby="l-kind" id="r-kind"></div>
 
-        <label for="r-ill">イラスト（必須）</label>
+        <label for="r-ill">イラスト（必須）<span class="auto-tag" data-auto="ill" hidden>自動</span></label>
         <div class="ill-pick">
           <img id="r-ill-img" src="img/dishes/23-sauce.svg" width="44" height="44" alt="" hidden>
           <select id="r-ill" aria-describedby="e-ill"></select>
         </div>
         <p class="err" id="e-ill"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>イラストを選んでください</p>
 
-        <p class="field-label" id="l-sys">系統（必須）</p>
+        <p class="field-label" id="l-sys">系統（必須）<span class="auto-tag" data-auto="sys" hidden>自動</span></p>
         <div class="seg seg-form" role="group" aria-labelledby="l-sys" aria-describedby="e-sys" id="r-sys" tabindex="-1"></div>
         <p class="err" id="e-sys"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>系統を選んでください（ソース・たれは「なし」）</p>
 
@@ -206,10 +207,11 @@
       </div>
 
       <div class="group">
-        <p class="group-title" id="l-ings">主な食材（必須）</p>
+        <p class="group-title" id="l-ings">主な食材（必須）<span class="auto-tag" data-auto="ings" hidden>自動</span></p>
         <p class="muted">「作れる料理」を探すときに使います。押すと外せます</p>
         <div class="chips" id="r-ings" role="group" aria-labelledby="l-ings" aria-describedby="e-ings" tabindex="-1"></div>
         <button type="button" class="chip small chip-add" id="r-ings-open" aria-expanded="false" aria-controls="r-ings-panel">＋ 食材を選ぶ</button>
+        <div id="r-suggest"></div>
         <div class="ing-picker" id="r-ings-panel" hidden>
           <div class="seg seg-form" role="group" aria-label="食材のカテゴリ" id="r-ings-cat"></div>
           <div class="chips" id="r-ings-all"></div>
