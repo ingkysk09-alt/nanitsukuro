@@ -225,7 +225,7 @@ $('detail-more').addEventListener('click', () => {
   const open = !$('detail-menu').classList.contains('on');
   $('detail-menu').classList.toggle('on', open);
   $('detail-more').setAttribute('aria-expanded', String(open));
-  if (open) $('m-edit').focus();
+  if (open) ($('m-edit').hidden ? $('m-del') : $('m-edit')).focus();
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !$('detail-menu').classList.contains('on')) return;
@@ -281,11 +281,132 @@ function getHiddenIds() {
   return Array.isArray(list) ? list : [];
 }
 function getAllRecipes() {
-  const hidden = new Set(getHiddenIds());
-  return BUNDLED_RECIPES.filter((r) => !hidden.has(r.id)).concat(getMyRecipes());
+  const mine = getMyRecipes();
+  // 隠した同梱レシピと、同じ id の「自分のレシピ」がある同梱レシピは出さない（2つ並ぶのを防ぐ）
+  const skip = new Set(getHiddenIds().concat(mine.map((r) => r.id)));
+  return BUNDLED_RECIPES.filter((r) => !skip.has(r.id)).concat(mine);
+}
+
+/* LINEのレシピ34件は、前は設定の「読み込む」で端末に入れていたが、今は同梱している。
+   読み込んだまま直していないものは端末から外し、同梱のほうを使う（同梱を直したとき、その端末にも反映されるように）。
+   自分で直したものは、そのまま残す。
+   直したかどうかは、読み込み用ファイルの内容から計算した短い目印（指紋）と比べて判断する */
+const LINE_IMPORT_FINGERPRINTS = {
+  line01: '1e4hdz8', line02: 'fgcjx7', line03: '10yxffe', line04: '18oi0eu', line05: '1q0dhtx',
+  line06: '1t5i2yd', line07: '1dv7tm', line08: 'c9l7cl', line09: '5jvyd5', line10: '12blim0',
+  line11: 'puu6k4', line12: '18nfr85', line13: '9f1ijc', line14: '15cg4kr', line15: '1bnppla',
+  line16: 'ezvo4j', line17: '13qe9c6', line18: 'zg8z4v', line19: '1iv18wl', line20: '6b5i8j',
+  line21: '10i4jdc', line22: 'at7v0s', line23: '1xx3tjx', line24: 'ypcvs7', line25: 'h2ixr0',
+  line26: 'exoit', line27: 'tv7h2f', line28: '7ne7q6', line29: '3442tb', line30: '1ch33xq',
+  line31: 'dv6nl4', line32: 'hb1zdn', line33: '1xuqlfp', line34: '1l6nw5o',
+};
+function recipeFingerprint(r) {
+  const text = JSON.stringify([r.name, r.kind, r.sys, r.ill, r.time, r.sv, r.main, r.buy, r.ings, r.steps, r.memo]);
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+function tidyImportedLineRecipes() {
+  const mine = getMyRecipes();
+  const same = new Set(mine.filter((r) => r && LINE_IMPORT_FINGERPRINTS[r.id] === recipeFingerprint(r)).map((r) => r.id));
+  if (!same.size) return;
+  // 先に「隠す」一覧から外す（途中で止まっても、レシピが消えて見えないように）
+  store.set('hiddenBundled', getHiddenIds().filter((id) => !same.has(id)));
+  store.set('myRecipes', mine.filter((r) => !same.has(r.id)));
 }
 function findRecipe(id) {
-  return getAllRecipes().find((r) => r.id === id) || null;
+  const r = getAllRecipes().find((x) => x.id === id) || null;
+  return r === SOUP_RECIPE ? currentSoup() : r; // 余り野菜スープは、選んだ味と野菜で組み立てる
+}
+
+/* ---------------------------------------------------------
+   余り野菜スープ（内容は soup.js）
+   保存の形：soup … { flavor: 味の id, vegs: [野菜], extras: [足すもの] }
+   --------------------------------------------------------- */
+// 入れられる野菜の一覧（順番の表にある野菜＋設定で足した野菜）
+function soupVegNames() {
+  const known = [].concat(SOUP_VEGS.root, SOUP_VEGS.mid, SOUP_VEGS.quick);
+  return getAllIngredients().filter((x) => known.includes(x.name) || (x.cat === '野菜' && !INGREDIENTS.includes(x) && !INGREDIENTS.some((i) => i.name === x.name))).map((x) => x.name);
+}
+function getSoup() {
+  const s = store.get('soup', null) || {};
+  const names = soupVegNames();
+  return {
+    flavor: SOUP_FLAVORS.some((f) => f.id === s.flavor) ? s.flavor : SOUP_FLAVORS[0].id,
+    vegs: Array.isArray(s.vegs) ? names.filter((n) => s.vegs.includes(n)) : [],
+    extras: Array.isArray(s.extras) ? SOUP_EXTRAS.filter((n) => s.extras.includes(n)) : [],
+  };
+}
+function currentSoup() {
+  const s = getSoup();
+  return buildSoup(s.flavor, s.vegs, s.extras);
+}
+function saveSoup(s) {
+  store.set('soup', s);
+  cook.steps[SOUP_ID] = 0; // 作り方が変わるので、調理モードは最初の手順から
+  // 今日の献立に入れたあとで味を変えたら、献立の控えも合わせる
+  const menu = getToday();
+  const i = menu.items.findIndex((x) => x.id === SOUP_ID);
+  if (i >= 0) { menu.items[i] = snapshotOf(currentSoup()); saveToday(menu); }
+}
+// 食材を選んでから開いたとき：選んだ野菜をそのまま入れる（献立に入れたあとは変えない）
+function fillSoupFromPick() {
+  const vegs = soupVegNames().filter((n) => pick.selected.has(n));
+  if (vegs.length && !isInToday(SOUP_ID)) saveSoup(Object.assign(getSoup(), { vegs }));
+}
+// 詳細画面の「味を選ぶ」「入れる野菜」
+function renderSoupPanel(show) {
+  const box = $('detail-soup');
+  const focusKey = box.contains(document.activeElement) ? document.activeElement.dataset.key : '';
+  const wasOpen = !!box.querySelector('details[open]');
+  box.innerHTML = '';
+  box.hidden = !show;
+  if (!show) return;
+  const s = getSoup();
+  const inner = el('div', 'box');
+  // 押すと選べるボタン（選んだものは ✓ とオレンジ）
+  const chip = (label, key, on, onPick) => {
+    const b = el('button', 'chip small');
+    b.type = 'button';
+    b.dataset.key = key;
+    b.setAttribute('aria-pressed', String(on));
+    const check = el('span', 'check', '✓');
+    check.setAttribute('aria-hidden', 'true');
+    b.appendChild(check);
+    b.appendChild(document.createTextNode(label));
+    b.addEventListener('click', () => { onPick(); renderDetail(); });
+    return b;
+  };
+  const group = (parent, title, chips) => {
+    parent.appendChild(el('p', 'ing-group', title));
+    const row = el('div', 'chips soup-chips');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', title);
+    chips.forEach((c) => row.appendChild(c));
+    parent.appendChild(row);
+  };
+  const toggle = (list, n) => (list.includes(n) ? list.filter((x) => x !== n) : list.concat(n));
+
+  inner.appendChild(el('h2', 'box-h', '味を選ぶ'));
+  [...new Set(SOUP_FLAVORS.map((f) => f.group))].forEach((g) => {
+    group(inner, g, SOUP_FLAVORS.filter((f) => f.group === g)
+      .map((f) => chip(f.name, f.id, f.id === s.flavor, () => saveSoup(Object.assign(s, { flavor: f.id })))));
+  });
+  group(inner, '足すとおかずになる', SOUP_EXTRAS
+    .map((n) => chip(n, 'x-' + n, s.extras.includes(n), () => saveSoup(Object.assign(s, { extras: toggle(s.extras, n) })))));
+
+  // 野菜は数が多いので、ふだんは閉じておく（まだ選んでいないときは開いておく）
+  const details = el('details', 'soup-vegs');
+  details.open = wasOpen || !s.vegs.length;
+  details.appendChild(el('summary', '', '入れる野菜：' + (s.vegs.length ? s.vegs.join('・') : 'まだ選んでいません')));
+  const row = el('div', 'chips soup-chips');
+  soupVegNames().forEach((n) => row.appendChild(chip(n, 'v-' + n, s.vegs.includes(n), () => saveSoup(Object.assign(s, { vegs: toggle(s.vegs, n) })))));
+  details.appendChild(row);
+  inner.appendChild(details);
+  box.appendChild(inner);
+  // 描き直したあとも、押したボタンにキーボードの位置を残す
+  const back = focusKey && [...box.querySelectorAll('[data-key]')].find((b) => b.dataset.key === focusKey);
+  if (back) back.focus({ preventScroll: true });
 }
 
 // 出どころのタグは、外から取り込んだレシピ（YouTube・Instagram・Web）だけに付ける
@@ -418,6 +539,7 @@ function renderSegment(container, options, current, onPick) {
 function openDetail(id) {
   const r = findRecipe(id);
   if (!r) { showToast('このレシピは見つかりませんでした'); return; }
+  if (r.id === SOUP_ID && r.soup) fillSoupFromPick();
   view.detailId = id;
   go('detail');
 }
@@ -510,6 +632,8 @@ function renderDetail() {
   art.innerHTML = '';
   art.appendChild(illustrationImg(r, 140));
   $('h-detail').textContent = r.name;
+  renderSoupPanel(!!r.soup);
+  $('m-edit').hidden = !!r.soup; // 味と野菜を画面で選ぶ料理なので、編集は出さない
 
   // タグ：系統・種類・時間・出どころ（外部のレシピだけ）・買い足し
   const tags = $('detail-tags');
@@ -679,7 +803,7 @@ const pick = {
   kind: 'すべて',     // 作れる料理の絞り込み
 };
 
-// 食材ボタンの一覧（基本の64種＋設定で足した食材。足す仕組みはステップ8）
+// 食材ボタンの一覧（基本の60種＋設定で足した食材。足す仕組みはステップ8）
 function getAllIngredients() {
   const custom = store.get('customIngredients', []);
   return INGREDIENTS.concat(Array.isArray(custom) ? custom.map((c) => ({ name: c.name, cat: c.cat, words: [] })) : []);
@@ -794,6 +918,11 @@ function partnersOf(name) {
   return group || [name];
 }
 function judgeRecipe(r, have) {
+  // 余り野菜スープ：スープに合う野菜を1つでも選んでいれば作れる
+  if (r.soup) {
+    const vegs = soupVegNames().filter((n) => pick.selected.has(n));
+    return vegs.length ? { missing: [], used: vegs.length } : null;
+  }
   const main = r.main || [];
   if (!main.length) return null;
   const missing = main.filter((m) => !partnersOf(m).some((p) => have.has(p)));
@@ -1054,6 +1183,8 @@ function findOneMore() {
    --------------------------------------------------------- */
 function menuCard(item) {
   const r = findRecipe(item.id);
+  // 余り野菜スープは、その日に選んだ味の名前のまま出す
+  if (r && r.soup) return recipeCard(Object.assign({}, r, { name: item.name, sys: item.sys, ill: item.ill, time: item.time }));
   if (r) return recipeCard(r);
   const card = recipeCard(Object.assign({}, item, { buy: [], src: '' }));
   card.removeAttribute('data-open'); // 消されたレシピは開けない
@@ -1798,7 +1929,7 @@ $('r-ings-open').addEventListener('click', () => {
   drawRegister();
 });
 
-// 選択肢を入れる（イラスト23種類・人数1〜10）
+// 選択肢を入れる（イラスト26種類・人数1〜10）
 (function fillRegisterOptions() {
   const ill = $('r-ill');
   ill.appendChild(new Option('選んでください', ''));
@@ -1953,9 +2084,16 @@ const NOT_SUGGEST = ['水', 'お湯', '湯', '飾り', 'トッピング', 'お�
    --------------------------------------------------------- */
 function getStockList() {
   const saved = store.get('stock', null);
-  const list = Array.isArray(saved) ? saved : SEASONINGS.map((s) => ({ name: s.name, on: s.on }));
+  const list = Array.isArray(saved) ? saved.filter((s) => s && s.name) : [];
+  // 保存にない基本の調味料（はじめて開いたとき・アプリの更新で増えたとき）は、data.js の順番の位置に足す
+  SEASONINGS.forEach((base, i) => {
+    const names = [base.name].concat(base.words).map(normalizeWord);
+    if (list.some((s) => s.name === base.name || (s.custom && names.includes(normalizeWord(s.name))))) return;
+    const prev = i ? list.findIndex((s) => s.name === SEASONINGS[i - 1].name) : -1;
+    list.splice(i && prev < 0 ? list.length : prev + 1, 0, { name: base.name, on: base.on });
+  });
   // 別名（words）は data.js から足す（保存には入れない）
-  return list.filter((s) => s && s.name).map((s) => {
+  return list.map((s) => {
     const base = SEASONINGS.find((x) => x.name === s.name);
     return { name: s.name, on: !!s.on, custom: !!s.custom, words: base ? base.words : [] };
   });
@@ -2602,6 +2740,7 @@ async function applyBackup(data, mode) {
     history.sort((a, b) => (a.date < b.date ? 1 : -1));
     store.set('history', history);
   }
+  tidyImportedLineRecipes(); // 前のLINEレシピのファイルを読み込んだとき、同梱と重ならないようにする
   getToday(); // 日付が古ければ履歴へ移す
   buildWordIndex();
   updateTodayBadge();
@@ -2630,6 +2769,7 @@ $('detail-back').addEventListener('click', goBack);
 /* ---------------------------------------------------------
    はじめに表示する
    --------------------------------------------------------- */
+tidyImportedLineRecipes(); // 読み込んだままのLINEレシピは、同梱のほうを使う
 getToday(); // 日付が変わっていれば、前の日の献立を履歴へ移す
 updateTodayBadge();
 go('home', { focus: false });

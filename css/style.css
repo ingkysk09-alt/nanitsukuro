@@ -564,3 +564,8 @@ details.ing .muted { margin: var(--space-2) 0 0; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* 余り野菜スープ：味と野菜を選ぶところ */
+.soup-chips { margin-top: var(--space-2); }
+.soup-vegs { margin-top: var(--space-4); border-top: 1px solid var(--color-line); }
+.soup-vegs summary { min-height: var(--tap); padding: var(--space-3) 0; font-size: var(--font-sm); font-weight: 700; cursor: pointer; }

@@ -18,8 +18,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <!-- 見た目の決まり（色・余白・文字サイズ）→ 画面の見た目 の順に読み込む -->
 <!-- ?v= は更新のたびに変える（iPhone が古いファイルを使い続けないように） -->
-<link rel="stylesheet" href="css/tokens.css?v=20261218e">
-<link rel="stylesheet" href="css/style.css?v=20261218e">
+<link rel="stylesheet" href="css/tokens.css?v=20261224a">
+<link rel="stylesheet" href="css/style.css?v=20261224a">
 </head>
 <body>
 
@@ -94,6 +94,8 @@
       <button type="button" role="menuitem" id="m-edit">編集する</button>
       <button type="button" role="menuitem" class="danger" id="m-del">削除する</button>
     </div>
+    <!-- 余り野菜スープのときだけ出す：味と野菜を選ぶ -->
+    <div class="section" id="detail-soup" hidden></div>
     <div class="section">
       <div class="box">
         <div class="box-head">
@@ -362,8 +364,9 @@
 </div>
 
 <!-- 基本のデータ → 同梱レシピ → 画面の動き の順に読み込む -->
-<script src="js/data.js?v=20261218e"></script>
-<script src="js/recipes.js?v=20261218e"></script>
-<script src="js/script.js?v=20261218e"></script>
+<script src="js/data.js?v=20261224a"></script>
+<script src="js/recipes.js?v=20261224a"></script>
+<script src="js/soup.js?v=20261224a"></script>
+<script src="js/script.js?v=20261224a"></script>
 </body>
 </html>

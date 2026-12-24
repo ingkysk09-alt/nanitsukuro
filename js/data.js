@@ -8,7 +8,7 @@
 // 食材のカテゴリ（この順でタブに並ぶ。開いたときは「肉」）
 const CATEGORIES = ['肉', '魚', '野菜', '卵・乳製品', 'その他'];
 
-// 食材ボタン（64種）。words は別名：検索と、登録画面で材料から主な食材を見つけるときに使う
+// 食材ボタン（60種）。words は別名：検索と、登録画面で材料から主な食材を見つけるときに使う
 const INGREDIENTS = [
   // 肉
   { name: '豚肉', cat: '肉', words: ['ぶたにく', '豚こま', '豚コマ', '豚小間', '豚バラ', '豚ばら', '豚ロース', '豚もも', '豚肩', '豚ヒレ', '豚しゃぶ', 'ぶた肉'] },
@@ -22,10 +22,6 @@ const INGREDIENTS = [
   { name: 'ベーコン', cat: '肉', words: [] },
   { name: '生ハム', cat: '肉', words: ['なまはむ'] },
   // 魚
-  { name: '鮭', cat: '魚', words: ['さけ', 'しゃけ', 'サーモン', '塩鮭', '生鮭'] },
-  { name: 'さば', cat: '魚', words: ['鯖', 'サバ'] },
-  { name: 'ぶり', cat: '魚', words: ['鰤', 'ブリ'] },
-  { name: 'たら', cat: '魚', words: ['鱈', 'タラ'] },
   { name: 'えび', cat: '魚', words: ['海老', 'エビ', 'むきえび'] },
   { name: '刺身', cat: '魚', words: ['さしみ', 'お刺身', '刺し身'] },
   { name: 'ツナ缶', cat: '魚', words: ['ツナ', 'シーチキン'] },
@@ -84,7 +80,7 @@ const INGREDIENTS = [
 // どちらかがあれば作れる食材（「トマト」と「トマト缶」）
 const SUBSTITUTES = [['トマト', 'トマト缶']];
 
-// 常備調味料の初期値（46種はオン、パン粉・シチュールー・粉チーズはオフ）。words は別名
+// 常備調味料の初期値（47種はオン、パン粉・シチュールー・粉チーズはオフ）。words は別名
 const SEASONINGS = [
   // 基本
   { name: '塩', on: true, words: ['しお', '食塩', '塩こしょう', '塩コショウ'] },
@@ -120,6 +116,7 @@ const SEASONINGS = [
   { name: 'シチュールー', on: false, words: ['シチューのルー', 'クリームシチューのルー'] },
   // 粉・その他
   { name: '片栗粉', on: true, words: ['かたくり粉'] },
+  { name: 'タピオカ粉', on: true, words: ['タピオカスターチ', 'タピオカでん粉', 'タピオカ澱粉'] },
   { name: '小麦粉', on: true, words: ['薄力粉'] },
   { name: 'パン粉', on: false, words: [] },
   { name: 'ごま', on: true, words: ['すりごま', 'いりごま', '白ごま', '胡麻'] },
@@ -141,11 +138,12 @@ const SEASONINGS = [
   { name: '柚子胡椒', on: true, words: ['ゆずこしょう', 'ゆず胡椒'] },
 ];
 
-// 料理イラスト23種類（番号は docs/illustrations-draft.md と同じ。画像は img/dishes/）
+// 料理イラスト26種類（24〜26は 2026-12-24 に追加。並びは選びやすい順、番号は docs/illustrations-draft.md と同じ。画像は img/dishes/）
 const ILLUSTRATIONS = [
   { no: 1, name: '焼き物（肉・野菜）', file: '01-yaki.svg' },
   { no: 2, name: '焼き魚・魚のソテー', file: '02-sakana.svg' },
-  { no: 3, name: '餃子・お好み焼き・チヂミ', file: '03-gyoza.svg' },
+  { no: 3, name: '餃子・焼売', file: '03-gyoza.svg' },
+  { no: 24, name: 'チヂミ・お好み焼き', file: '24-chijimi.svg' },
   { no: 4, name: '肉・魚の炒め物', file: '04-itame-niku.svg' },
   { no: 5, name: '野菜の炒め物', file: '05-itame-yasai.svg' },
   { no: 6, name: '煮物（和・中）', file: '06-nimono.svg' },
@@ -158,10 +156,12 @@ const ILLUSTRATIONS = [
   { no: 13, name: '和え物・おひたし・漬物', file: '13-aemono.svg' },
   { no: 14, name: '味噌汁・和の汁', file: '14-misoshiru.svg' },
   { no: 15, name: '中華・韓国風スープ', file: '15-chuka-soup.svg' },
+  { no: 26, name: '赤いピリ辛スープ', file: '26-akai-soup.svg' },
   { no: 16, name: '洋風スープ', file: '16-yo-soup.svg' },
   { no: 17, name: '丼', file: '17-don.svg' },
   { no: 18, name: 'カレー', file: '18-curry.svg' },
-  { no: 19, name: 'ご飯もの（洋・炒め）', file: '19-gohan.svg' },
+  { no: 19, name: 'オムライス', file: '19-gohan.svg' },
+  { no: 25, name: '炒めご飯', file: '25-chahan.svg' },
   { no: 20, name: 'パスタ', file: '20-pasta.svg' },
   { no: 21, name: 'うどん', file: '21-udon.svg' },
   { no: 22, name: '中華麺', file: '22-chukamen.svg' },
