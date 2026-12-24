@@ -803,10 +803,12 @@ const pick = {
   kind: 'すべて',     // 作れる料理の絞り込み
 };
 
-// 食材ボタンの一覧（基本の60種＋設定で足した食材。足す仕組みはステップ8）
+// 食材ボタンの一覧（基本の61種＋設定で足した食材。足す仕組みはステップ8）
 function getAllIngredients() {
   const custom = store.get('customIngredients', []);
-  return INGREDIENTS.concat(Array.isArray(custom) ? custom.map((c) => ({ name: c.name, cat: c.cat, words: [] })) : []);
+  // 自分で足した食材が、あとから基本の食材に入ったとき（里芋など）は、ボタンが2つ並ばないように除く
+  const added = Array.isArray(custom) ? custom.filter((c) => !INGREDIENTS.some((i) => i.name === c.name)) : [];
+  return INGREDIENTS.concat(added.map((c) => ({ name: c.name, cat: c.cat, words: [] })));
 }
 // 常備調味料でオンのものの名前（設定で変えたものを使う）
 function getStockOnNames() {
